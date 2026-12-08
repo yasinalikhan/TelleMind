@@ -23,6 +23,7 @@ export class DashboardService {
   // State managed via Signals
   token = signal<string | null>(localStorage.getItem('token'));
   tenantId = signal<string>(localStorage.getItem('tenantId') || 'tenant_1');
+  organizationName = signal<string>(localStorage.getItem('organizationName') || 'My Organization');
   activePage = signal<A2UIResponse | null>(null);
   loading = signal<boolean>(false);
   error = signal<string | null>(null);
@@ -309,6 +310,7 @@ export class DashboardService {
 
     if (target) {
       this.activeDashboard.set(target);
+      this.editMode.set(false);
       if (target.id) {
         this.setStoredActiveWorkspaceId(target.id);
       }
@@ -339,34 +341,76 @@ export class DashboardService {
     });
   }
 
-  login(username: string, password: string, tenant: string): void {
+  login(username: string, password: string, tenant?: string): void {
     this.loading.set(true);
     this.error.set(null);
-    this.http.post<{ token: string }>(this.authUrl, { username, password, tenantId: tenant })
-      .subscribe({
+    this.http.post<{ token: string; username: string; tenantId: string; organizationName?: string }>(
+      this.authUrl,
+      { username, password }
+    ).subscribe({
+      next: (res) => {
+        const resolvedTenant = res.tenantId || tenant || 'tenant_1';
+        const orgName = res.organizationName || 'My Organization';
+        localStorage.setItem('token', res.token);
+        localStorage.setItem('tenantId', resolvedTenant);
+        localStorage.setItem('organizationName', orgName);
+        this.token.set(res.token);
+        this.tenantId.set(resolvedTenant);
+        this.organizationName.set(orgName);
+        this.loading.set(false);
+        // Reload workspaces for the authenticated customer tenant
+        const tenantWorkspaces = this.getInitialWorkspaces();
+        this.dashboards.set(tenantWorkspaces);
+        this.restoreActiveWorkspace();
+        this.loadDashboards();
+      },
+      error: (err) => {
+        console.error('Login failed:', err);
+        this.error.set(err.error?.error || 'Authentication failed. Please verify credentials.');
+        this.loading.set(false);
+      }
+    });
+  }
+
+  register(username: string, password: string, organizationName: string, email?: string): Observable<any> {
+    this.loading.set(true);
+    this.error.set(null);
+    return new Observable(observer => {
+      this.http.post<{ token: string; username: string; tenantId: string; organizationName: string; message?: string }>(
+        'http://localhost:8080/api/auth/register',
+        { username, password, organizationName, email }
+      ).subscribe({
         next: (res) => {
+          const resolvedTenant = res.tenantId || 'tenant_1';
+          const orgName = res.organizationName || organizationName || 'My Organization';
           localStorage.setItem('token', res.token);
-          localStorage.setItem('tenantId', tenant);
+          localStorage.setItem('tenantId', resolvedTenant);
+          localStorage.setItem('organizationName', orgName);
           this.token.set(res.token);
-          this.tenantId.set(tenant);
+          this.tenantId.set(resolvedTenant);
+          this.organizationName.set(orgName);
           this.loading.set(false);
-          // Reload workspaces for the authenticated tenant
-          const tenantWorkspaces = this.getInitialWorkspaces();
-          this.dashboards.set(tenantWorkspaces);
-          this.restoreActiveWorkspace();
+          this.dashboards.set([]);
+          this.activeDashboard.set(null);
           this.loadDashboards();
+          observer.next(res);
+          observer.complete();
         },
         error: (err) => {
-          console.error('Login failed:', err);
-          this.error.set('Authentication failed. Please verify credentials.');
+          console.error('Registration failed:', err);
+          const msg = err.error?.error || 'Registration failed. Please try again.';
+          this.error.set(msg);
           this.loading.set(false);
+          observer.error(err);
         }
       });
+    });
   }
 
   logout(): void {
     localStorage.removeItem('token');
     localStorage.removeItem('tenantId');
+    localStorage.removeItem('organizationName');
     this.token.set(null);
     this.activePage.set(null);
     this.dashboards.set([]);

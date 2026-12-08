@@ -24,7 +24,8 @@ export interface TowerMarker {
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="rounded-2xl border border-white/10 bg-slate-900/80 p-5 shadow-2xl backdrop-blur-md flex flex-col h-full overflow-hidden">
+    <div [style.height.px]="props().widgetHeight || null"
+         class="rounded-2xl border border-white/10 bg-slate-900/80 p-5 shadow-2xl backdrop-blur-md flex flex-col h-full overflow-hidden">
       <!-- Google Map Header -->
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
@@ -95,7 +96,8 @@ export interface TowerMarker {
       </div>
 
       <!-- Main Map Viewport Canvas -->
-      <div class="relative flex-1 w-full min-h-[360px] rounded-xl overflow-hidden border border-white/10 select-none"
+      <div [class.min-h-[360px]]="!props().widgetHeight"
+           class="relative flex-1 min-h-0 w-full rounded-xl overflow-hidden border border-white/10 select-none"
            [class.bg-[#080d1e]]="mapTheme() === 'dark'"
            [class.bg-[#11241f]]="mapTheme() === 'satellite'"
            [class.bg-[#1b233a]]="mapTheme() === 'roadmap'"
@@ -274,6 +276,11 @@ export interface TowerMarker {
     </div>
   `,
   styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
     @keyframes cablePulse {
       to {
         stroke-dashoffset: -40;

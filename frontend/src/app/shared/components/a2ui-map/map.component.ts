@@ -7,9 +7,10 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md">
+    <div [style.height.px]="props().widgetHeight || null"
+         class="rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md h-full flex flex-col overflow-hidden">
       <!-- Header -->
-      <div class="mb-4 flex items-center justify-between">
+      <div class="mb-4 flex-none flex items-center justify-between">
         <div>
           <h3 class="text-lg font-semibold text-white">{{ props().title }}</h3>
           <p class="text-xs text-slate-400">Pulsing indicators scale based on live network weights. Click region for details.</p>
@@ -21,11 +22,12 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
       </div>
 
       <!-- Map Display -->
-      <div class="relative w-full min-h-[300px] border border-white/5 bg-slate-950/40 rounded-xl overflow-hidden flex items-center justify-center">
+      <div [class.min-h-[300px]]="!props().widgetHeight"
+           class="relative flex-1 min-h-0 w-full border border-white/5 bg-slate-950/40 rounded-xl overflow-hidden flex items-center justify-center">
         <!-- Grid overlay background -->
         <div class="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:20px_20px]"></div>
 
-        <svg viewBox="0 0 500 280" class="w-full h-full z-10 overflow-visible">
+        <svg viewBox="0 0 500 280" class="w-full h-full max-w-full max-h-full z-10 overflow-visible">
           <!-- Connection Lines between regions (backbone network) -->
           <!-- Herat to Mazar -->
           <path d="M 70 120 Q 150 70 250 80" fill="none" stroke="rgba(99, 102, 241, 0.25)" stroke-width="1.5" stroke-dasharray="4 4" class="animated-cable" />
@@ -79,6 +81,11 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
     </div>
   `,
   styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
     @keyframes dash {
       to {
         stroke-dashoffset: -20;

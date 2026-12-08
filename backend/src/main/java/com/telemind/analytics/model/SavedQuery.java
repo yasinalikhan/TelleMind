@@ -32,6 +32,27 @@ public class SavedQuery {
     @Column(name = "tenant_id", nullable = false, length = 50)
     private String tenantId;
 
+    @Column(length = 100)
+    private String folder = "Default";
+
+    @Column(name = "connection_id")
+    private Long connectionId;
+
+    @Column(name = "database_name", length = 150)
+    private String databaseName;
+
+    @Column(name = "engine_type", length = 50)
+    private String engineType;
+
+    @Column(name = "created_by", length = 100)
+    private String createdBy;
+
+    @Column(nullable = false)
+    private boolean shared = false;
+
+    @Column(name = "shared_with", columnDefinition = "TEXT")
+    private String sharedWith;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -131,4 +152,25 @@ public class SavedQuery {
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public String getFolder() { return folder; }
+    public void setFolder(String folder) { this.folder = folder != null && !folder.isBlank() ? folder : "Default"; }
+
+    public Long getConnectionId() { return connectionId; }
+    public void setConnectionId(Long connectionId) { this.connectionId = connectionId; }
+
+    public String getDatabaseName() { return databaseName; }
+    public void setDatabaseName(String databaseName) { this.databaseName = databaseName; }
+
+    public String getEngineType() { return engineType; }
+    public void setEngineType(String engineType) { this.engineType = engineType; }
+
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
+
+    public boolean isShared() { return shared; }
+    public void setShared(boolean shared) { this.shared = shared; }
+
+    public String getSharedWith() { return sharedWith; }
+    public void setSharedWith(String sharedWith) { this.sharedWith = sharedWith; }
 }

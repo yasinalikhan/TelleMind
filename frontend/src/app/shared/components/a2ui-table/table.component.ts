@@ -8,9 +8,10 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md">
+    <div [style.height.px]="props().widgetHeight || null"
+         class="rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md h-full flex flex-col overflow-hidden">
       <!-- Table Header -->
-      <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="mb-4 flex flex-none flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 class="text-lg font-semibold text-white">{{ props().title }}</h3>
           <div class="flex items-center gap-2 mt-1">
@@ -46,7 +47,7 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
       </div>
 
       <!-- Scrollable Table -->
-      <div class="overflow-x-auto rounded-xl border border-white/5 bg-slate-950/20">
+      <div class="flex-1 min-h-0 overflow-auto rounded-xl border border-white/5 bg-slate-950/20">
         <table class="w-full border-collapse text-left text-sm text-slate-300">
           <thead>
             <tr class="border-b border-white/10 bg-slate-950/60 text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -92,7 +93,14 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
         </table>
       </div>
     </div>
-  `
+  `,
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  `]
 })
 export class TableComponent {
   id = input<string>('');

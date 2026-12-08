@@ -17,6 +17,8 @@ import { KpiComponent } from './shared/components/a2ui-kpi/kpi.component';
 import { MapComponent } from './shared/components/a2ui-map/map.component';
 import { SemanticService, MetricDefinition } from './core/services/semantic.service';
 import { AutonomousService, TelcoAnomaly, TelcoActionOption, ActionExecutionRecord } from './core/services/autonomous.service';
+import { DatasourceService, DataSourceConfig, DiscoveredTable, DbTestResult, EngineType } from './core/services/datasource.service';
+import { DataHubExplorerComponent } from './shared/components/datahub-explorer/datahub-explorer.component';
 
 export type StudioTab = 'canvas' | 'visual_gallery' | 'google_maps' | 'link_analysis' | 'data_hub' | 'ai_copilot' | 'semantic_store' | 'autonomous_rca';
 
@@ -37,7 +39,8 @@ export interface SqlSuggestion {
     LinkAnalysisComponent,
     TableComponent,
     KpiComponent,
-    MapComponent
+    MapComponent,
+    DataHubExplorerComponent
   ],
   templateUrl: './app.html',
   styleUrl: './app.css'
@@ -52,6 +55,7 @@ export class App implements OnInit {
   private readonly datasetService = inject(DatasetService);
   protected readonly semanticService = inject(SemanticService);
   protected readonly autonomousService = inject(AutonomousService);
+  protected readonly datasourceService = inject(DatasourceService);
 
   @ViewChild('sqlTextarea') sqlTextareaRef?: ElementRef<HTMLTextAreaElement>;
 
@@ -85,13 +89,33 @@ export class App implements OnInit {
     return list.filter(a => a.severity === f);
   });
 
-  // Presentation & Fullscreen Mode
+  // Presentation, Sidebar & Fullscreen Mode
   presentationMode = signal<boolean>(false);
+  sidebarOpen = signal<boolean>(true);
 
-  // Authentication State
+  // Authentication & Customer Registration State
   username = signal('admin');
   password = signal('admin123');
   selectedTenant = signal(localStorage.getItem('tenantId') || 'tenant_1');
+  authMode = signal<'login' | 'register'>('login');
+  registerUsername = signal<string>('');
+  registerPassword = signal<string>('');
+  registerOrgName = signal<string>('');
+  registerEmail = signal<string>('');
+
+  // Bring Your Own Database (BYODB) Signals
+  showDatabaseModal = signal<boolean>(false);
+  dbFormName = signal<string>('Production Data Warehouse');
+  dbFormType = signal<EngineType>('POSTGRESQL');
+  dbFormHost = signal<string>('localhost');
+  dbFormPort = signal<number>(5432);
+  dbFormDatabase = signal<string>('telecom_dw');
+  dbFormUsername = signal<string>('postgres');
+  dbFormPassword = signal<string>('');
+  dbFormJdbcUrl = signal<string>('');
+  dbTestStatus = signal<DbTestResult | null>(null);
+  isTestingDb = signal<boolean>(false);
+  isSyncingTable = signal<string | null>(null);
 
   // AI Copilot Input Mode: 'sql' or 'natural'
   aiInputMode = signal<'natural' | 'sql'>('sql');
@@ -282,14 +306,7 @@ export class App implements OnInit {
     });
 
     if (this.dashboardService.token()) {
-      this.dashboardService.loadDashboards();
-      this.loadDatasets();
-      this.queryService.loadQueries();
-      this.dashboardService.restoreActiveWorkspace();
-      this.semanticService.fetchMetrics().subscribe();
-      this.semanticService.fetchDimensions().subscribe();
-      this.autonomousService.fetchAnomalies().subscribe();
-      this.autonomousService.fetchActionHistory().subscribe();
+      this.loadCustomerEnvironment();
     }
   }
 
@@ -361,20 +378,144 @@ export class App implements OnInit {
     this.presentationMode.update(v => !v);
   }
 
-  onLogin() {
-    this.dashboardService.login(this.username(), this.password(), this.selectedTenant());
+  toggleSidebar() {
+    this.sidebarOpen.update(v => !v);
+  }
+
+  onLogin(): void {
+    this.dashboardService.login(this.username().trim(), this.password());
     setTimeout(() => {
       if (this.dashboardService.token()) {
-        this.dashboardService.loadDashboards();
-        this.loadDatasets();
-        this.queryService.loadQueries();
-        this.dashboardService.restoreActiveWorkspace();
-        this.semanticService.fetchMetrics().subscribe();
-        this.semanticService.fetchDimensions().subscribe();
-        this.autonomousService.fetchAnomalies().subscribe();
-        this.autonomousService.fetchActionHistory().subscribe();
+        this.loadCustomerEnvironment();
+        this.showToast('success', `Signed in as ${this.username()} (${this.dashboardService.organizationName()})`);
       }
     }, 600);
+  }
+
+  onRegister(): void {
+    const u = this.registerUsername().trim();
+    const p = this.registerPassword().trim();
+    const org = this.registerOrgName().trim();
+    if (!u || !p) {
+      this.showToast('error', 'Username and password are required.');
+      return;
+    }
+    this.dashboardService.register(u, p, org, this.registerEmail()).subscribe({
+      next: (res) => {
+        this.showToast('success', `Welcome ${u}! Workspace created for ${res.organizationName || org}.`);
+        this.loadCustomerEnvironment();
+      },
+      error: (err) => {
+        this.showToast('error', err.error?.error || 'Registration failed.');
+      }
+    });
+  }
+
+  loadCustomerEnvironment(): void {
+    this.dashboardService.loadDashboards();
+    this.loadDatasets();
+    this.queryService.loadQueries();
+    this.dashboardService.restoreActiveWorkspace();
+    this.semanticService.fetchMetrics().subscribe();
+    this.semanticService.fetchDimensions().subscribe();
+    this.autonomousService.fetchAnomalies().subscribe();
+    this.autonomousService.fetchActionHistory().subscribe();
+    this.datasourceService.fetchDataSources().subscribe();
+  }
+
+  openDatabaseModal(): void {
+    this.showDatabaseModal.set(true);
+    this.dbTestStatus.set(null);
+    this.datasourceService.fetchDataSources().subscribe();
+  }
+
+  closeDatabaseModal(): void {
+    this.showDatabaseModal.set(false);
+  }
+
+  testDbConnection(): void {
+    this.isTestingDb.set(true);
+    this.dbTestStatus.set(null);
+    const cfg: Partial<DataSourceConfig> = {
+      name: this.dbFormName(),
+      dbType: this.dbFormType(),
+      host: this.dbFormHost(),
+      port: this.dbFormPort(),
+      databaseName: this.dbFormDatabase(),
+      username: this.dbFormUsername(),
+      password: this.dbFormPassword(),
+      jdbcUrl: this.dbFormJdbcUrl()
+    };
+    this.datasourceService.testConnection(cfg).subscribe({
+      next: (res) => {
+        this.isTestingDb.set(false);
+        this.dbTestStatus.set(res);
+        if (res.success) {
+          this.showToast('success', res.message);
+        } else {
+          this.showToast('error', res.message);
+        }
+      },
+      error: (err) => {
+        this.isTestingDb.set(false);
+        const res = { success: false, message: err.error?.message || 'Connection test failed' };
+        this.dbTestStatus.set(res);
+        this.showToast('error', res.message);
+      }
+    });
+  }
+
+  saveDbConnection(): void {
+    const cfg: Partial<DataSourceConfig> = {
+      name: this.dbFormName(),
+      dbType: this.dbFormType(),
+      host: this.dbFormHost(),
+      port: this.dbFormPort(),
+      databaseName: this.dbFormDatabase(),
+      username: this.dbFormUsername(),
+      password: this.dbFormPassword(),
+      jdbcUrl: this.dbFormJdbcUrl()
+    };
+    this.datasourceService.saveDataSource(cfg).subscribe({
+      next: (saved) => {
+        this.showToast('success', `Database "${saved.name}" connected and saved!`);
+        this.dbTestStatus.set(null);
+      },
+      error: (err) => {
+        this.showToast('error', err.error?.error || 'Failed to save database connection.');
+      }
+    });
+  }
+
+  deleteDbConnection(id: number): void {
+    this.datasourceService.deleteDataSource(id).subscribe({
+      next: () => this.showToast('info', 'Database connection removed.'),
+      error: () => this.showToast('error', 'Failed to remove connection.')
+    });
+  }
+
+  selectDataSourceForInspect(ds: DataSourceConfig): void {
+    this.datasourceService.activeDataSource.set(ds);
+    if (ds.id) {
+      this.datasourceService.fetchTables(ds.id).subscribe();
+    }
+  }
+
+  syncTableToWorkspace(tableName: string): void {
+    const activeDs = this.datasourceService.activeDataSource();
+    if (!activeDs?.id) return;
+    this.isSyncingTable.set(tableName);
+    this.datasourceService.syncTableToOlap(activeDs.id, tableName).subscribe({
+      next: (res) => {
+        this.isSyncingTable.set(null);
+        this.showToast('success', res.message || `Table "${tableName}" synced to workspace OLAP engine!`);
+        this.loadDatasets();
+      },
+      error: (err) => {
+        this.isSyncingTable.set(null);
+        this.showToast('error', err.error?.error || 'Failed to sync table to workspace.');
+      }
+    });
   }
 
   onLogout() {
@@ -721,73 +862,69 @@ export class App implements OnInit {
   // WORKSPACE REDESIGN: DRAG & DROP & FLEXIBLE SIZING
   // ==========================================================
   selectWidget(compId: string, event?: MouseEvent) {
+    if (!this.dashboardService.editMode()) return;
     if (event) event.stopPropagation();
     this.selectedWidgetId.set(this.selectedWidgetId() === compId ? null : compId);
   }
 
-  changeColSpan(compId: string, delta: number) {
+  private updateComponentProps(compId: string, updater: (props: Record<string, any>) => void) {
+    if (!this.dashboardService.editMode()) return;
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
 
     const comp = activePage.page.components.find(c => c.id === compId);
-    if (comp) {
-      if (!comp.props) comp.props = {};
-      const currentSpan = comp.props.colSpan || 6;
-      comp.props.colSpan = Math.max(3, Math.min(12, currentSpan + delta));
-      this.dashboardService.activePage.set({ ...activePage });
-      this.hasUnsavedChanges.set(true);
-    }
+    if (!comp) return;
+
+    if (!comp.props) comp.props = {};
+    updater(comp.props);
+    this.dashboardService.activePage.set({
+      ...activePage,
+      page: {
+        ...activePage.page,
+        components: [...activePage.page.components]
+      }
+    });
+    this.hasUnsavedChanges.set(true);
+  }
+
+  changeColSpan(compId: string, delta: number) {
+    this.updateComponentProps(compId, (props) => {
+      const currentSpan = Number(props['colSpan']) || 6;
+      props['colSpan'] = Math.max(3, Math.min(12, currentSpan + delta));
+    });
   }
 
   setColSpan(compId: string, cols: number) {
-    const activePage = this.dashboardService.activePage();
-    if (!activePage) return;
-
-    const comp = activePage.page.components.find(c => c.id === compId);
-    if (comp) {
-      if (!comp.props) comp.props = {};
-      comp.props.colSpan = Math.max(3, Math.min(12, cols));
-      this.dashboardService.activePage.set({ ...activePage });
-      this.hasUnsavedChanges.set(true);
-    }
+    this.updateComponentProps(compId, (props) => {
+      props['colSpan'] = Math.max(3, Math.min(12, cols));
+    });
   }
 
   changeWidgetHeight(compId: string, delta: number) {
-    const activePage = this.dashboardService.activePage();
-    if (!activePage) return;
-
-    const comp = activePage.page.components.find(c => c.id === compId);
-    if (comp) {
-      if (!comp.props) comp.props = {};
-      const currentHeight = comp.props.widgetHeight || 340;
-      comp.props.widgetHeight = Math.max(220, Math.min(700, currentHeight + delta));
-      this.dashboardService.activePage.set({ ...activePage });
-      this.hasUnsavedChanges.set(true);
-    }
+    this.updateComponentProps(compId, (props) => {
+      const currentHeight = Number(props['widgetHeight']) || 340;
+      props['widgetHeight'] = Math.max(220, Math.min(700, currentHeight + delta));
+    });
   }
 
   setWidgetHeight(compId: string, heightPx: number) {
-    const activePage = this.dashboardService.activePage();
-    if (!activePage) return;
-
-    const comp = activePage.page.components.find(c => c.id === compId);
-    if (comp) {
-      if (!comp.props) comp.props = {};
-      comp.props.widgetHeight = heightPx;
-      this.dashboardService.activePage.set({ ...activePage });
-      this.hasUnsavedChanges.set(true);
-    }
+    this.updateComponentProps(compId, (props) => {
+      props['widgetHeight'] = Math.max(220, Math.min(700, heightPx));
+    });
   }
 
   duplicateComponent(comp: A2UIComponent) {
+    if (!this.dashboardService.editMode()) return;
     const copy: A2UIComponent = JSON.parse(JSON.stringify(comp));
     copy.id = `${copy.type}_${Date.now()}`;
-    copy.props.title = `${copy.props.title} (Copy)`;
+    if (!copy.props) copy.props = {};
+    copy.props.title = `${copy.props.title || 'Widget'} (Copy)`;
     this.appendComponentToWorkspace(copy);
     this.showToast('success', `Duplicated "${copy.props.title}"`);
   }
 
   moveComponentHorizontal(index: number, direction: 'left' | 'right') {
+    if (!this.dashboardService.editMode()) return;
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
 
@@ -805,6 +942,7 @@ export class App implements OnInit {
   }
 
   moveComponent(index: number, direction: 'up' | 'down') {
+    if (!this.dashboardService.editMode()) return;
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
 
@@ -823,6 +961,10 @@ export class App implements OnInit {
 
   // Drag & Drop
   onDragStart(event: DragEvent, index: number) {
+    if (!this.dashboardService.editMode()) {
+      event.preventDefault();
+      return;
+    }
     this.draggedIndex = index;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
@@ -831,6 +973,7 @@ export class App implements OnInit {
   }
 
   onDragOver(event: DragEvent, index: number) {
+    if (!this.dashboardService.editMode()) return;
     event.preventDefault();
     this.dragOverIndex.set(index);
   }
@@ -840,9 +983,13 @@ export class App implements OnInit {
   }
 
   onDrop(event: DragEvent, targetIndex: number) {
+    if (!this.dashboardService.editMode()) return;
     event.preventDefault();
     this.dragOverIndex.set(null);
-    if (this.draggedIndex === null || this.draggedIndex === targetIndex) return;
+    if (this.draggedIndex === null || this.draggedIndex === targetIndex) {
+      this.draggedIndex = null;
+      return;
+    }
 
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
@@ -855,31 +1002,38 @@ export class App implements OnInit {
     activePage.page.components = components;
     this.dashboardService.activePage.set({ ...activePage });
     this.hasUnsavedChanges.set(true);
-    this.dashboardService.editMode.set(true);
     this.draggedIndex = null;
   }
 
   getColSpanClass(comp: A2UIComponent) {
-    const colSpan = comp.props?.colSpan;
-    if (colSpan) {
-      const classes: Record<number, string> = {
-        3: 'lg:col-span-3',
-        4: 'lg:col-span-4',
-        5: 'lg:col-span-5',
-        6: 'lg:col-span-6',
-        7: 'lg:col-span-7',
-        8: 'lg:col-span-8',
-        9: 'lg:col-span-9',
-        10: 'lg:col-span-10',
-        11: 'lg:col-span-11',
-        12: 'lg:col-span-12'
-      };
-      return classes[colSpan] || 'lg:col-span-6';
+    const raw = comp.props?.colSpan;
+    let colSpan = raw !== undefined && raw !== null ? Number(raw) : NaN;
+    if (!Number.isFinite(colSpan) || colSpan < 1 || colSpan > 12) {
+      if (comp.type === 'google-map' || comp.type === 'link-analysis' || comp.type === 'network') {
+        colSpan = 12;
+      } else if (comp.type === 'map') {
+        colSpan = 7;
+      } else {
+        colSpan = 6;
+      }
     }
-    if (comp.type === 'google-map' || comp.type === 'link-analysis' || comp.type === 'network') return 'lg:col-span-12';
-    if (comp.type === 'map') return 'lg:col-span-7';
-    if (comp.type === 'table') return 'lg:col-span-6';
-    return 'lg:col-span-6';
+
+    const lgClasses: Record<number, string> = {
+      1: 'lg:col-span-1',
+      2: 'lg:col-span-2',
+      3: 'lg:col-span-3',
+      4: 'lg:col-span-4',
+      5: 'lg:col-span-5',
+      6: 'lg:col-span-6',
+      7: 'lg:col-span-7',
+      8: 'lg:col-span-8',
+      9: 'lg:col-span-9',
+      10: 'lg:col-span-10',
+      11: 'lg:col-span-11',
+      12: 'lg:col-span-12'
+    };
+    const mdClass = colSpan <= 6 ? 'md:col-span-6' : 'md:col-span-12';
+    return `${mdClass} ${lgClasses[colSpan] || 'lg:col-span-6'}`;
   }
 
   // Preloaded Telecom 20 Charts Dataset Helper
@@ -1088,6 +1242,8 @@ export class App implements OnInit {
     this.hasUnsavedChanges.set(false);
     this.workspaceMenuOpen.set(false);
     this.selectedWidgetId.set(null);
+    this.draggedIndex = null;
+    this.dragOverIndex.set(null);
 
     if (!db) {
       this.dashboardService.activePage.set(null);
@@ -1188,7 +1344,13 @@ export class App implements OnInit {
   }
 
   toggleEditMode() {
-    this.dashboardService.editMode.update(v => !v);
+    const next = !this.dashboardService.editMode();
+    this.dashboardService.editMode.set(next);
+    if (!next) {
+      this.selectedWidgetId.set(null);
+      this.draggedIndex = null;
+      this.dragOverIndex.set(null);
+    }
   }
 
   addChartFromGallery(chartDef: any) {
@@ -1307,11 +1469,17 @@ export class App implements OnInit {
   }
 
   removeComponent(compId: string) {
+    if (!this.dashboardService.editMode()) return;
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
 
-    activePage.page.components = activePage.page.components.filter(c => c.id !== compId);
-    this.dashboardService.activePage.set({ ...activePage });
+    this.dashboardService.activePage.set({
+      ...activePage,
+      page: {
+        ...activePage.page,
+        components: activePage.page.components.filter(c => c.id !== compId)
+      }
+    });
     this.hasUnsavedChanges.set(true);
     if (this.selectedWidgetId() === compId) {
       this.selectedWidgetId.set(null);

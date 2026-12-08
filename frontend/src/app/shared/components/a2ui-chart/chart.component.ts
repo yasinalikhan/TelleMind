@@ -8,9 +8,11 @@ import { DashboardService } from '../../../core/services/dashboard.service';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div [style.min-height.px]="containerHeightPx()" class="rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-xl backdrop-blur-md flex flex-col justify-between h-full transition-all duration-200 hover:border-white/20">
+    <div [style.height.px]="props().widgetHeight ? containerHeightPx() : null"
+         [style.min-height.px]="containerHeightPx()"
+         class="rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-xl backdrop-blur-md flex flex-col justify-between h-full overflow-hidden transition-all duration-200 hover:border-white/20">
       <!-- Title & Header -->
-      <div class="mb-4 flex items-start justify-between gap-3">
+      <div class="mb-4 flex flex-none items-start justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
             <h3 class="text-base font-bold text-white tracking-tight">{{ props().title || 'Analytics Chart' }}</h3>
@@ -53,9 +55,9 @@ import { DashboardService } from '../../../core/services/dashboard.service';
       </div>
 
       <!-- Chart Viewport Area -->
-      <div [style.min-height.px]="viewportHeightPx()" class="relative flex-1 flex items-center justify-center w-full select-none overflow-hidden">
+      <div [style.min-height.px]="props().widgetHeight ? null : viewportHeightPx()" class="relative flex-1 min-h-0 flex items-center justify-center w-full select-none overflow-hidden">
         @if (isCanvasMode()) {
-          <div class="relative w-full h-full min-h-[160px] flex items-center justify-center">
+          <div class="relative w-full h-full min-h-[120px] flex items-center justify-center">
             <canvas #turboCanvas
                     class="w-full h-full block cursor-crosshair rounded-lg"
                     (mousemove)="onCanvasMouseMove($event)"
@@ -124,7 +126,7 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 3. HORIZONTAL BAR CHART (LEADERBOARD / RANKING) -->
         @if (chartType() === 'horizontal_bar') {
-          <div class="w-full flex flex-col gap-2.5 px-2">
+          <div class="w-full max-h-full overflow-y-auto flex flex-col gap-2.5 px-2">
             @for (item of horizontalBarData(); track $index) {
               <div class="flex items-center gap-3 group cursor-pointer" (click)="triggerClick(item.label)"
                    (mouseenter)="setTooltip(item.label, item.value, 200, 100)" (mouseleave)="clearTooltip()">
@@ -166,8 +168,8 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 5. PIE / DONUT CHART -->
         @if (chartType() === 'pie' || chartType() === 'donut') {
-          <div class="flex items-center gap-6 w-full justify-center">
-            <svg viewBox="0 0 200 200" class="w-48 h-48 overflow-visible flex-shrink-0">
+          <div class="flex items-center gap-6 w-full h-full max-h-full justify-center">
+            <svg viewBox="0 0 200 200" class="w-44 h-44 max-h-full max-w-full overflow-visible flex-shrink-0">
               @for (slice of pieSlices(); track $index) {
                 <path [attr.d]="slice.path" [attr.fill]="slice.color"
                       class="cursor-pointer transition-all duration-300 hover:scale-105 origin-[100px_100px]"
@@ -257,7 +259,7 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 10. HEATMAP MATRIX -->
         @if (chartType() === 'heatmap') {
-          <div class="flex flex-col w-full items-center p-1">
+          <div class="flex flex-col w-full max-h-full overflow-y-auto items-center p-1">
             <div class="grid gap-1 border border-white/5 p-2 rounded-xl bg-slate-950/40 w-full"
                  [style.grid-template-columns]="'repeat(' + heatmapCols().length + ', minmax(0, 1fr))'">
               @for (col of heatmapCols(); track $index) {
@@ -301,8 +303,8 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 12. RADAR / SPIDER CHART -->
         @if (chartType() === 'radar' || chartType() === 'spider') {
-          <div class="flex items-center justify-center w-full">
-            <svg viewBox="0 0 240 240" class="w-56 h-56 overflow-visible">
+          <div class="flex items-center justify-center w-full h-full max-h-full">
+            <svg viewBox="0 0 240 240" class="w-52 h-52 max-h-full max-w-full overflow-visible">
               <!-- Concentric Polygons -->
               @for (level of [0.25, 0.5, 0.75, 1.0]; track level) {
                 <polygon [attr.points]="getRadarPolygonPoints(level)" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
@@ -324,7 +326,7 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 13. TREEMAP -->
         @if (chartType() === 'treemap') {
-          <div class="w-full h-52 grid grid-cols-6 grid-rows-3 gap-1.5 p-1">
+          <div class="w-full h-full min-h-[150px] max-h-64 grid grid-cols-6 grid-rows-3 gap-1.5 p-1">
             @for (item of treemapData(); track item.label) {
               <div [class]="item.spanClass" [style.background-color]="item.color"
                    class="rounded-xl p-2.5 flex flex-col justify-between cursor-pointer transition-all hover:brightness-110 hover:shadow-lg border border-white/10"
@@ -434,8 +436,8 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 19. POLAR / ROSE AREA CHART -->
         @if (chartType() === 'polar') {
-          <div class="flex items-center justify-center w-full">
-            <svg viewBox="0 0 220 220" class="w-56 h-56 overflow-visible">
+          <div class="flex items-center justify-center w-full h-full max-h-full">
+            <svg viewBox="0 0 220 220" class="w-52 h-52 max-h-full max-w-full overflow-visible">
               <circle cx="110" cy="110" r="30" fill="none" stroke="rgba(255,255,255,0.06)" />
               <circle cx="110" cy="110" r="60" fill="none" stroke="rgba(255,255,255,0.06)" />
               <circle cx="110" cy="110" r="90" fill="none" stroke="rgba(255,255,255,0.06)" />
@@ -491,8 +493,8 @@ import { DashboardService } from '../../../core/services/dashboard.service';
 
         <!-- 22. CHORD / NETWORK MATRIX -->
         @if (chartType() === 'chord') {
-          <div class="flex items-center justify-center w-full">
-            <svg viewBox="0 0 220 220" class="w-56 h-56 overflow-visible">
+          <div class="flex items-center justify-center w-full h-full max-h-full">
+            <svg viewBox="0 0 220 220" class="w-52 h-52 max-h-full max-w-full overflow-visible">
               <circle cx="110" cy="110" r="90" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="6" />
               <!-- Bilateral chords -->
               <path d="M 110 20 Q 110 110 200 110" fill="none" stroke="#6366f1" stroke-width="4" stroke-opacity="0.4" />
@@ -520,7 +522,14 @@ import { DashboardService } from '../../../core/services/dashboard.service';
         }
       </div>
     </div>
-  `
+  `,
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  `]
 })
 export class ChartComponent {
   id = input<string>('');

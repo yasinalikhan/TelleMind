@@ -14,6 +14,10 @@
 
 ## 📖 What is TeleMind?
 
+> 📘 **Documentation Quick Links:**
+> - [**Step-by-Step User Guide (USER_GUIDE.md)**](USER_GUIDE.md): Plain-language guide on using the dashboard, running AI queries, slicing the Semantic Store, and executing closed-loop NOC actions.
+> - [**Technical Architecture Documentation (TECHNICAL_DOCUMENTATION.md)**](TECHNICAL_DOCUMENTATION.md): In-depth technical specification covering AST query rewriting, in-memory OLAP SIMD engine, A2UI protocol, autonomous action dispatcher, and database schema.
+
 **TeleMind** is an enterprise-grade, multi-tenant **AI-powered Telecom Analytics SaaS platform**. It empowers telecom operators, network planners, and financial executives to ask natural language questions about complex network and subscriber datasets and immediately receive dynamically rendered visualizations — without writing SQL or building dashboards manually.
 
 ### Core Capabilities

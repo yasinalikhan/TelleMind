@@ -46,7 +46,13 @@ import { A2UIActionService } from '../../../core/services/a2ui-action.service';
         </button>
       }
     </div>
-  `
+  `,
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+    }
+  `]
 })
 export class FilterComponent {
   id = input<string>('');

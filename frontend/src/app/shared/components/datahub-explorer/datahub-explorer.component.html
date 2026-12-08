@@ -1,0 +1,1111 @@
+<div class="flex flex-col flex-1 min-h-0 min-w-0 gap-3">
+
+  <!-- TOP DATAHUB BAR: Title, Quick Engine Switcher & Connection / Dataset Actions -->
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1024]/90 px-4 py-3 backdrop-blur-md">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-cyan-500 to-emerald-400 flex items-center justify-center text-white text-base shadow-lg shrink-0">
+        🗄️
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-lg font-black text-white tracking-tight">DataHub · Multi-Database Query Explorer</h2>
+          <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+            {{ activeDialect().icon }} {{ activeDialect().label }} · {{ activeDialect().language }}
+          </span>
+          @if (selectedConnection()?.readOnly !== false && selectedConnection()) {
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30" title="Read-Only Connection Enforced">
+              🔒 Read-Only
+            </span>
+          }
+        </div>
+        <p class="text-[11px] text-slate-400 truncate">Explore schemas across 10 engines, write intelligent dialect queries, inspect structures & export results</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button (click)="showExplorerSidebar.update(v => !v)"
+              class="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-white text-xs font-semibold border border-white/10 transition-colors">
+        {{ showExplorerSidebar() ? 'Hide Explorer' : 'Show Explorer' }}
+      </button>
+
+      @if (selectedTable()) {
+        <button (click)="showStructurePanel.update(v => !v)"
+                class="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-white text-xs font-semibold border border-white/10 transition-colors">
+          {{ showStructurePanel() ? 'Hide Structure' : 'Show Structure' }}
+        </button>
+      }
+
+      <button (click)="openConnectionModal()"
+              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-all">
+        <span>🔌</span><span>+ New Connection</span>
+      </button>
+
+      <button (click)="preloadDataset.emit()"
+              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold border border-emerald-500/30 flex items-center gap-1.5 transition-all">
+        <span>📥</span><span>Demo Dataset</span>
+      </button>
+
+      <label for="datahub-csv-upload"
+             class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow cursor-pointer flex items-center gap-1.5 transition-all">
+        <span>+ Upload CSV</span>
+      </label>
+      <input id="datahub-csv-upload" type="file" accept=".csv" class="hidden" (change)="uploadCsv.emit($event)" />
+    </div>
+  </div>
+
+  <!-- Optional Custom CSV Dataset Preview Drawer (preserves existing CSV workflow) -->
+  @if (activePreviewDataset(); as ds) {
+    <div class="rounded-2xl border border-white/10 bg-slate-900/75 p-4 shadow-xl backdrop-blur-md">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+          <h3 class="text-sm font-bold text-white">OLAP CSV Preview: {{ ds.tableName }}</h3>
+          <span class="text-xs text-slate-400">({{ ds.rowCount | number }} records)</span>
+        </div>
+        <button (click)="closeCustomDatasetPreview.emit()" class="text-xs text-slate-400 hover:text-white font-semibold">✕ Close</button>
+      </div>
+      <div class="overflow-auto max-h-56 rounded-xl border border-white/10 bg-slate-950/60">
+        <table class="w-full text-left text-xs text-slate-300">
+          <thead class="bg-slate-900 border-b border-white/10 text-slate-400 font-bold uppercase text-[10px] sticky top-0">
+            <tr>
+              @for (col of previewColumns(); track col) {
+                <th class="px-3 py-2">{{ col }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/5 font-mono text-[11px]">
+            @for (row of previewRows(); track $index) {
+              <tr class="hover:bg-white/[0.02]">
+                @for (col of previewColumns(); track col) {
+                  <td class="px-3 py-1.5 truncate max-w-xs">{{ row[col] }}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  <!-- THREE-PANEL APACHE HUE WORKSPACE -->
+  <div class="flex-1 min-h-[640px] flex flex-col lg:flex-row gap-3 min-w-0">
+
+    <!-- ========================================== -->
+    <!-- PANEL 1: DATABASE EXPLORER (LEFT SIDEBAR)  -->
+    <!-- ========================================== -->
+    @if (showExplorerSidebar()) {
+      <aside class="w-full lg:w-72 shrink-0 rounded-2xl border border-white/10 bg-[#0b1024]/90 flex flex-col overflow-hidden min-h-0">
+        <!-- Connections Header -->
+        <div class="px-3.5 py-2.5 border-b border-white/10 bg-slate-950/60 flex items-center justify-between">
+          <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Database Connections</span>
+          <button (click)="openConnectionModal()" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300">+ Add</button>
+        </div>
+
+        <!-- Connected Engines List -->
+        <div class="p-2 space-y-1 max-h-44 overflow-y-auto border-b border-white/10">
+          @for (conn of datasourceService.dataSources(); track conn.id) {
+            <div (click)="selectConnection(conn)"
+                 class="px-2.5 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 group"
+                 [class.bg-indigo-600/20]="selectedConnection()?.id === conn.id"
+                 [class.border-indigo-500/50]="selectedConnection()?.id === conn.id"
+                 [class.bg-slate-900/40]="selectedConnection()?.id !== conn.id"
+                 [class.border-white/5]="selectedConnection()?.id !== conn.id"
+                 [class.hover:border-white/20]="selectedConnection()?.id !== conn.id">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-sm shrink-0">{{ getEngineIcon(conn.dbType) }}</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="h-1.5 w-1.5 rounded-full shrink-0"
+                          [class.bg-emerald-400]="conn.status === 'CONNECTED'"
+                          [class.bg-rose-400]="conn.status === 'FAILED'"
+                          [class.bg-slate-500]="conn.status !== 'CONNECTED' && conn.status !== 'FAILED'"></span>
+                    <span class="text-xs font-bold text-white truncate">{{ conn.name }}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono truncate">
+                    <span>{{ getEngineLabel(conn.dbType) }}</span>
+                    @if (conn.readOnly !== false) {
+                      <span title="Read-Only">🔒</span>
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                <button (click)="$event.stopPropagation(); openConnectionModal(conn)"
+                        title="Edit Connection"
+                        class="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white text-[11px]">
+                  ✏️
+                </button>
+                <button (click)="deleteConn(conn, $event)"
+                        title="Delete Connection"
+                        class="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 text-[11px]">
+                  ✕
+                </button>
+              </div>
+            </div>
+          } @empty {
+            <div class="p-3 text-center rounded-xl bg-slate-950/50 border border-dashed border-white/10 text-xs text-slate-400">
+              <p class="mb-2">No database connections yet.</p>
+              <button (click)="openConnectionModal()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]">
+                Connect Database
+              </button>
+            </div>
+          }
+        </div>
+
+        <!-- Search Databases & Tables -->
+        <div class="p-2.5 border-b border-white/10">
+          <div class="relative">
+            <input type="text"
+                   [value]="explorerSearch()"
+                   (input)="explorerSearch.set($any($event.target).value)"
+                   placeholder="Search databases & tables..."
+                   class="w-full rounded-lg border border-white/10 bg-slate-950/80 pl-7 pr-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none" />
+            <span class="absolute left-2.5 top-1.5 text-slate-500 text-xs">🔎</span>
+          </div>
+        </div>
+
+        <!-- Database & Table Tree -->
+        <div class="flex-1 overflow-y-auto p-2 space-y-1 min-h-0">
+          @if (loadingDatabases()) {
+            <div class="p-4 text-center text-xs text-slate-400 animate-pulse">Loading databases...</div>
+          } @else {
+            @for (db of filteredDatabases(); track db.name) {
+              <div class="rounded-lg overflow-hidden">
+                <!-- Database Node -->
+                <div (click)="toggleDatabase(db.name)"
+                     class="flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer transition-colors"
+                     [class.bg-indigo-500/15]="activeDatabase() === db.name"
+                     [class.text-indigo-200]="activeDatabase() === db.name"
+                     [class.text-slate-300]="activeDatabase() !== db.name"
+                     [class.hover:bg-white/5]="activeDatabase() !== db.name">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="text-[10px] text-slate-400 w-3">{{ expandedDatabases()[db.name] ? '▾' : '▸' }}</span>
+                    <span class="text-xs">🗄️</span>
+                    <span class="text-xs font-bold truncate">{{ db.name }}</span>
+                  </div>
+                  @if (activeDatabase() === db.name) {
+                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200 font-semibold">Active</span>
+                  }
+                </div>
+
+                <!-- Tables / Views / Collections under DB -->
+                @if (expandedDatabases()[db.name]) {
+                  <div class="pl-4 pr-1 py-1 space-y-0.5">
+                    @if (loadingTablesForDb() === db.name) {
+                      <div class="px-2 py-1 text-[11px] text-slate-500 animate-pulse">Discovering tables...</div>
+                    } @else {
+                      @for (tbl of filteredTablesForDb(db.name); track tbl.tableName) {
+                        <div (click)="selectTable(db.name, tbl)"
+                             class="flex items-center justify-between px-2 py-1.5 rounded-lg cursor-pointer transition-all group"
+                             [class.bg-cyan-500/15]="selectedTable()?.database === db.name && selectedTable()?.table?.tableName === tbl.tableName"
+                             [class.text-cyan-200]="selectedTable()?.database === db.name && selectedTable()?.table?.tableName === tbl.tableName"
+                             [class.text-slate-300]="!(selectedTable()?.database === db.name && selectedTable()?.table?.tableName === tbl.tableName)"
+                             [class.hover:bg-white/5]="!(selectedTable()?.database === db.name && selectedTable()?.table?.tableName === tbl.tableName)">
+                          <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-xs shrink-0">{{ getTableIcon(tbl.tableType) }}</span>
+                            <span class="text-[11px] font-medium truncate">{{ tbl.tableName }}</span>
+                          </div>
+                          <div class="flex items-center gap-1 shrink-0">
+                            @if (tbl.rowCount !== null && tbl.rowCount !== undefined) {
+                              <span class="text-[9px] font-mono text-slate-500">{{ tbl.rowCount | number }}</span>
+                            }
+                            <span class="text-[9px] uppercase font-mono text-slate-500">{{ tbl.tableType === 'VIEW' ? 'V' : (tbl.tableType === 'COLLECTION' ? 'C' : '') }}</span>
+                          </div>
+                        </div>
+                      } @empty {
+                        <div class="px-2 py-1 text-[11px] text-slate-500">No tables found</div>
+                      }
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
+
+          <!-- Uploaded CSV Datasets Quick Section -->
+          @if (datasets().length > 0) {
+            <div class="pt-3 mt-3 border-t border-white/10">
+              <div class="px-2 mb-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-500">
+                Uploaded CSV Datasets ({{ datasets().length }})
+              </div>
+              @for (ds of datasets(); track ds.id) {
+                <div (click)="previewCustomDataset.emit(ds)"
+                     class="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer text-slate-300 group">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="text-xs">📄</span>
+                    <span class="text-[11px] truncate">{{ ds.tableName }}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[9px] text-slate-500 font-mono">{{ ds.rowCount }}r</span>
+                    <button (click)="deleteCustomDataset.emit({ ds: ds, event: $event })"
+                            class="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 text-[10px]">✕</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </aside>
+    }
+
+    <!-- ========================================== -->
+    <!-- PANEL 2: TABLE STRUCTURE EXPLORER          -->
+    <!-- ========================================== -->
+    @if (showStructurePanel() && selectedTable()) {
+      <section class="w-full lg:w-80 shrink-0 rounded-2xl border border-white/10 bg-[#0b1024]/90 flex flex-col overflow-hidden min-h-0">
+        <!-- Table Header -->
+        <div class="px-3.5 py-2.5 border-b border-white/10 bg-slate-950/60">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-sm">{{ getTableIcon(selectedTable()!.table.tableType) }}</span>
+              <h3 class="text-xs font-bold text-white truncate">{{ selectedTable()!.table.tableName }}</h3>
+            </div>
+            <button (click)="showStructurePanel.set(false)" class="text-slate-400 hover:text-white text-xs">✕</button>
+          </div>
+
+          <div class="flex items-center justify-between mt-1.5 text-[10px] text-slate-400">
+            <div class="flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono uppercase">{{ selectedTable()!.table.tableType }}</span>
+              @if (tableStructure()?.rowCount !== null && tableStructure()?.rowCount !== undefined) {
+                <span class="font-mono text-emerald-300 font-semibold">{{ tableStructure()!.rowCount | number }} rows</span>
+              }
+            </div>
+            <button (click)="insertGeneratedSelect()"
+                    class="px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white font-bold transition-colors">
+              ⚡ Auto SELECT
+            </button>
+          </div>
+
+          <!-- Structure / Data Preview Switcher -->
+          <div class="flex items-center gap-1 mt-2.5 bg-slate-900/90 p-0.5 rounded-lg border border-white/10 text-[11px]">
+            <button (click)="structureTab.set('structure')"
+                    [class.bg-indigo-600]="structureTab() === 'structure'"
+                    [class.text-white]="structureTab() === 'structure'"
+                    [class.text-slate-400]="structureTab() !== 'structure'"
+                    class="flex-1 py-1 rounded-md font-bold transition-colors">
+              Structure ({{ tableStructure()?.columns?.length || 0 }})
+            </button>
+            <button (click)="openTablePreview(0)"
+                    [class.bg-indigo-600]="structureTab() === 'preview'"
+                    [class.text-white]="structureTab() === 'preview'"
+                    [class.text-slate-400]="structureTab() !== 'preview'"
+                    class="flex-1 py-1 rounded-md font-bold transition-colors">
+              Data Preview
+            </button>
+          </div>
+        </div>
+
+        <!-- Structure Tab Content -->
+        @if (structureTab() === 'structure') {
+          <div class="p-2.5 border-b border-white/10 flex items-center gap-2">
+            <input type="text"
+                   [value]="columnFilter()"
+                   (input)="columnFilter.set($any($event.target).value)"
+                   placeholder="Filter columns..."
+                   class="flex-1 min-w-0 rounded-lg border border-white/10 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none" />
+            <button (click)="copyAllColumns()" title="Copy all column names"
+                    class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 hover:text-white border border-white/10 shrink-0">
+              📋 Copy
+            </button>
+          </div>
+
+          <div class="flex-1 overflow-y-auto p-2 space-y-3 min-h-0">
+            @if (loadingStructure()) {
+              <div class="p-6 text-center text-xs text-slate-400 animate-pulse">Introspecting schema & indexes...</div>
+            } @else if (tableStructure(); as detail) {
+              <!-- Columns List -->
+              <div class="space-y-1">
+                @for (col of filteredColumns(); track col.name) {
+                  <div class="p-2 rounded-xl bg-slate-900/50 border border-white/5 hover:border-indigo-500/30 transition-colors group">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        @if (col.primaryKey) {
+                          <span class="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-black shrink-0" title="Primary Key">PK</span>
+                        }
+                        <span class="text-xs font-bold text-white font-mono truncate">{{ col.name }}</span>
+                      </div>
+                      <button (click)="copyText(col.name, 'Copied column')"
+                              title="Copy column name"
+                              class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded bg-slate-800 text-[9px] text-slate-300 hover:text-white transition-opacity shrink-0">
+                        Copy
+                      </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
+                      <span class="text-cyan-300">{{ col.dataType }}</span>
+                      <span class="text-slate-600">·</span>
+                      <span [class.text-slate-400]="col.nullable" [class.text-rose-300]="!col.nullable">
+                        {{ col.nullable ? 'NULL' : 'NOT NULL' }}
+                      </span>
+                      @if (col.defaultValue) {
+                        <span class="text-slate-600">·</span>
+                        <span class="text-emerald-300 truncate max-w-[140px]" [title]="'Default: ' + col.defaultValue">def: {{ col.defaultValue }}</span>
+                      }
+                    </div>
+                  </div>
+                } @empty {
+                  <div class="p-4 text-center text-xs text-slate-500">No matching columns.</div>
+                }
+              </div>
+
+              <!-- Indexes Section -->
+              @if (detail.indexes && detail.indexes.length > 0) {
+                <div class="pt-2 border-t border-white/10">
+                  <h4 class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1 mb-1.5">
+                    Indexes ({{ detail.indexes.length }})
+                  </h4>
+                  <div class="space-y-1.5">
+                    @for (idx of detail.indexes; track idx.indexName) {
+                      <div class="p-2 rounded-lg bg-slate-950/60 border border-white/5 text-[11px]">
+                        <div class="flex items-center justify-between gap-1">
+                          <span class="font-mono font-bold text-indigo-300 truncate">{{ idx.indexName }}</span>
+                          @if (idx.unique) {
+                            <span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">UNIQUE</span>
+                          }
+                        </div>
+                        <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">
+                          ({{ idx.columns.join(', ') }}) · {{ idx.type }}
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+            }
+          </div>
+        }
+
+        <!-- Data Preview Tab Content -->
+        @if (structureTab() === 'preview') {
+          <div class="flex-1 flex flex-col min-h-0 p-2">
+            @if (loadingPreview()) {
+              <div class="p-6 text-center text-xs text-slate-400 animate-pulse">Loading preview rows...</div>
+            } @else if (tablePreviewResult(); as prev) {
+              <div class="flex-1 overflow-auto rounded-xl border border-white/10 bg-slate-950/70">
+                <table class="w-full text-left text-[11px] text-slate-300">
+                  <thead class="bg-slate-900 border-b border-white/10 text-slate-400 font-bold uppercase text-[10px] sticky top-0">
+                    <tr>
+                      @for (col of prev.columns; track col) {
+                        <th class="px-2.5 py-2 whitespace-nowrap">{{ col }}</th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-white/5 font-mono">
+                    @for (row of prev.rows; track $index) {
+                      <tr class="hover:bg-white/[0.03]">
+                        @for (col of prev.columns; track col) {
+                          <td class="px-2.5 py-1.5 whitespace-nowrap max-w-[180px] truncate">{{ row[col] }}</td>
+                        }
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td [attr.colspan]="prev.columns.length || 1" class="p-4 text-center text-slate-500">Empty table</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="flex items-center justify-between pt-2 text-[11px] text-slate-400">
+                <span>Page {{ previewPage() + 1 }} ({{ prev.rowCount }} rows)</span>
+                <div class="flex items-center gap-1.5">
+                  <button (click)="openTablePreview(previewPage() - 1)" [disabled]="previewPage() === 0"
+                          class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white">Prev</button>
+                  <button (click)="openTablePreview(previewPage() + 1)" [disabled]="!prev.hasMore"
+                          class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white">Next</button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- ========================================== -->
+    <!-- PANEL 3: QUERY EDITOR & RESULTS WORKSPACE  -->
+    <!-- ========================================== -->
+    <section class="flex-1 min-w-0 rounded-2xl border border-white/10 bg-[#0b1024]/90 flex flex-col overflow-hidden min-h-0">
+
+      <!-- Multi-Tab Query Editor Bar -->
+      <div class="flex items-center gap-1 px-2 pt-2 bg-slate-950/70 border-b border-white/10 overflow-x-auto">
+        @for (tab of tabs(); track tab.id) {
+          <div (click)="selectTab(tab.id)"
+               (dblclick)="renameTab(tab)"
+               class="flex items-center gap-2 px-3 py-1.5 rounded-t-xl border border-b-0 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+               [class.bg-[#0f172e]]="activeTabId() === tab.id"
+               [class.text-white]="activeTabId() === tab.id"
+               [class.border-white/15]="activeTabId() === tab.id"
+               [class.bg-slate-900/40]="activeTabId() !== tab.id"
+               [class.text-slate-400]="activeTabId() !== tab.id"
+               [class.border-transparent]="activeTabId() !== tab.id">
+            @if (tab.isRunning) {
+              <span class="h-2 w-2 rounded-full bg-cyan-400 animate-ping"></span>
+            }
+            <span>{{ tab.title }}</span>
+            <button (click)="closeTab(tab.id, $event)"
+                    class="text-slate-500 hover:text-rose-400 text-[10px] ml-1">✕</button>
+          </div>
+        }
+        <button (click)="addTab()"
+                title="New Query Tab"
+                class="px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-400 hover:text-white hover:bg-white/5 shrink-0">
+          + New Tab
+        </button>
+      </div>
+
+      <!-- Editor Action Toolbar -->
+      <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#0f172e]/80 flex flex-wrap items-center justify-between gap-2">
+        <!-- Left: Active Connection & Database Selectors + Execute/Stop -->
+        <div class="flex flex-wrap items-center gap-2">
+          <select [value]="activeTab().connectionId ?? ''"
+                  (change)="onTabConnectionChange($any($event.target).value)"
+                  class="h-8 rounded-lg border border-white/10 bg-slate-950/90 px-2.5 text-xs text-white font-semibold focus:border-indigo-500 focus:outline-none max-w-[190px]">
+            @if (datasourceService.dataSources().length === 0) {
+              <option value="">No Connection</option>
+            }
+            @for (c of datasourceService.dataSources(); track c.id) {
+              <option [value]="c.id">{{ getEngineIcon(c.dbType) }} {{ c.name }} ({{ c.dbType }})</option>
+            }
+          </select>
+
+          <select [value]="activeTab().databaseName || activeDatabase()"
+                  (change)="onTabDatabaseChange($any($event.target).value)"
+                  class="h-8 rounded-lg border border-white/10 bg-slate-950/90 px-2.5 text-xs text-cyan-200 font-mono focus:border-indigo-500 focus:outline-none max-w-[160px]">
+            @for (db of databases(); track db.name) {
+              <option [value]="db.name">{{ db.name }}</option>
+            }
+          </select>
+
+          @if (!activeTab().isRunning) {
+            <button (click)="executeActiveQuery(0)"
+                    title="Execute Query (Ctrl+Enter)"
+                    class="h-8 px-3.5 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition-all active:scale-95">
+              <span>▶</span><span>Execute</span>
+            </button>
+          } @else {
+            <button (click)="stopActiveQuery()"
+                    class="h-8 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition-all">
+              <span>■</span><span>Stop Execution</span>
+            </button>
+          }
+        </div>
+
+        <!-- Right: Format, Validate, Clear, Save -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button (click)="formatActiveQuery()"
+                  class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-white/10 transition-colors">
+            ✨ Format
+          </button>
+          <button (click)="validateActiveQuery()"
+                  class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-white/10 transition-colors">
+            ✓ Validate
+          </button>
+          <button (click)="clearEditor()"
+                  class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-white/10 transition-colors">
+            Clear
+          </button>
+          <button (click)="openSaveQueryModal()"
+                  class="h-8 px-3 rounded-lg bg-indigo-500/20 hover:bg-indigo-600 text-indigo-300 hover:text-white text-xs font-bold border border-indigo-500/30 transition-colors">
+            💾 Save Query
+          </button>
+        </div>
+      </div>
+
+      <!-- Dedicated MongoDB Query Interface Helper Bar -->
+      @if (activeDialect().language === 'MONGODB') {
+        <div class="px-3.5 py-1.5 bg-emerald-950/30 border-b border-emerald-500/20 flex flex-wrap items-center gap-2 text-[11px]">
+          <span class="font-bold text-emerald-300">🍃 MongoDB Query Mode:</span>
+          <button (click)="insertMongoTemplate('find')" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-emerald-700 text-emerald-200 font-mono border border-emerald-500/20">db.col.find()</button>
+          <button (click)="insertMongoTemplate('aggregate')" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-emerald-700 text-emerald-200 font-mono border border-emerald-500/20">db.col.aggregate([])</button>
+          <button (click)="insertMongoTemplate('count')" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-emerald-700 text-emerald-200 font-mono border border-emerald-500/20">db.col.countDocuments()</button>
+        </div>
+      }
+
+      <!-- Hue Code Editor with Line Numbers, Syntax Highlighting & Context Autocomplete -->
+      <div class="relative h-52 flex bg-[#070b18] border-b border-white/10">
+        <!-- Line Numbers Gutter -->
+        <div #editorGutter
+             class="w-11 shrink-0 py-3 pr-2 text-right font-mono text-[12px] leading-[20px] text-slate-600 bg-slate-950/60 border-r border-white/5 select-none overflow-hidden">
+          @for (ln of lineNumbers(); track ln) {
+            <div>{{ ln }}</div>
+          }
+        </div>
+
+        <!-- Syntax-Highlighted Editor Overlay -->
+        <div class="hue-editor-container flex-1 min-w-0 relative overflow-hidden">
+          <pre #editorHighlight
+               aria-hidden="true"
+               class="hue-editor-highlight absolute inset-0 m-0 pointer-events-none"
+               [innerHTML]="highlightedHtml()"></pre>
+          <textarea #editorTextarea
+                    [value]="activeTab().queryText"
+                    (input)="onEditorInput($any($event.target).value, $any($event.target))"
+                    (keydown)="onEditorKeyDown($event, $any($event.target))"
+                    (scroll)="syncScroll()"
+                    spellcheck="false"
+                    placeholder="Write SQL / MongoDB / Elasticsearch query... (Ctrl+Space for suggestions, Ctrl+Enter to run)"
+                    class="hue-editor-textarea absolute inset-0 w-full h-full"></textarea>
+        </div>
+
+        <!-- Intelligent Context-Aware Autocomplete Popup -->
+        @if (showAutocomplete() && suggestions().length > 0) {
+          <div class="absolute left-14 bottom-2 z-50 w-96 max-w-[90%] rounded-xl border border-indigo-500/40 bg-[#0b1024]/95 shadow-2xl backdrop-blur-xl overflow-hidden">
+            <div class="px-3 py-1.5 bg-indigo-950/50 border-b border-white/10 flex items-center justify-between text-[10px] font-bold uppercase text-slate-400">
+              <span>{{ activeDialect().label }} Suggestions</span>
+              <span class="text-[9px] lowercase text-slate-500">↑↓ · tab/enter insert · esc</span>
+            </div>
+            <div class="max-h-48 overflow-y-auto divide-y divide-white/5">
+              @for (s of suggestions(); track s.label + s.kind; let i = $index) {
+                <div (click)="applySuggestion(s, editorTextarea)"
+                     [class.bg-indigo-600/30]="activeSuggestionIdx() === i"
+                     class="px-3 py-1.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-white/5 text-xs">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="px-1.5 py-0.5 rounded text-[8px] font-black uppercase shrink-0"
+                          [class.bg-purple-500/20]="s.kind === 'keyword'" [class.text-purple-300]="s.kind === 'keyword'"
+                          [class.bg-emerald-500/20]="s.kind === 'table' || s.kind === 'database'" [class.text-emerald-300]="s.kind === 'table' || s.kind === 'database'"
+                          [class.bg-cyan-500/20]="s.kind === 'column'" [class.text-cyan-300]="s.kind === 'column'"
+                          [class.bg-amber-500/20]="s.kind === 'func' || s.kind === 'operator'" [class.text-amber-300]="s.kind === 'func' || s.kind === 'operator'"
+                          [class.bg-indigo-500/20]="s.kind === 'history'" [class.text-indigo-300]="s.kind === 'history'">
+                      {{ s.kind }}
+                    </span>
+                    <span class="font-mono font-bold text-white truncate">{{ s.label }}</span>
+                  </div>
+                  <span class="text-[10px] text-slate-400 truncate max-w-[140px]">{{ s.detail }}</span>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- Validation Banner -->
+      @if (activeTab().validation; as val) {
+        <div class="px-4 py-2 text-xs font-semibold flex items-center justify-between border-b border-white/10"
+             [class.bg-emerald-950/40]="val.valid" [class.text-emerald-300]="val.valid"
+             [class.bg-rose-950/40]="!val.valid" [class.text-rose-300]="!val.valid">
+          <span>{{ val.valid ? '✓' : '⚠️' }} {{ val.message }}</span>
+          <button (click)="onEditorInput(activeTab().queryText)" class="text-[10px] opacity-75 hover:opacity-100">Dismiss</button>
+        </div>
+      }
+
+      <!-- Bottom Workspace Tabs: Results | Query History | Saved Queries -->
+      <div class="px-3.5 py-2 border-b border-white/10 bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs">
+          <button (click)="bottomTab.set('results')"
+                  [class.bg-indigo-600]="bottomTab() === 'results'"
+                  [class.text-white]="bottomTab() === 'results'"
+                  [class.text-slate-400]="bottomTab() !== 'results'"
+                  class="px-3 py-1 rounded-lg font-bold transition-colors">
+            Results
+            @if (activeTab().result; as r) {
+              <span class="ml-1 text-[10px] font-mono opacity-80">({{ r.rowCount }})</span>
+            }
+          </button>
+          <button (click)="bottomTab.set('history')"
+                  [class.bg-indigo-600]="bottomTab() === 'history'"
+                  [class.text-white]="bottomTab() === 'history'"
+                  [class.text-slate-400]="bottomTab() !== 'history'"
+                  class="px-3 py-1 rounded-lg font-bold transition-colors">
+            Query History ({{ dataHubService.history().length }})
+          </button>
+          <button (click)="bottomTab.set('saved')"
+                  [class.bg-indigo-600]="bottomTab() === 'saved'"
+                  [class.text-white]="bottomTab() === 'saved'"
+                  [class.text-slate-400]="bottomTab() !== 'saved'"
+                  class="px-3 py-1 rounded-lg font-bold transition-colors">
+            Saved Queries ({{ queryService.savedQueries().length }})
+          </button>
+        </div>
+
+        <!-- Results Stats & Download Controls -->
+        @if (bottomTab() === 'results' && activeTab().result; as res) {
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-[11px] text-slate-400 font-mono">
+              {{ res.rowCount }} shown · {{ res.totalRows | number }} total · <strong class="text-emerald-400">{{ res.durationMs }}ms</strong>
+            </span>
+
+            <input type="text"
+                   [value]="resultSearch()"
+                   (input)="resultSearch.set($any($event.target).value)"
+                   placeholder="Search in results..."
+                   class="h-7 rounded-lg border border-white/10 bg-slate-900 px-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none w-40" />
+
+            <button (click)="showColumnFilterRow.update(v => !v)"
+                    [class.bg-indigo-600]="showColumnFilterRow()"
+                    class="h-7 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 border border-white/10">
+              Filter Cols
+            </button>
+
+            <!-- Download Dropdown -->
+            <div class="relative">
+              <button (click)="exportMenuOpen.update(v => !v)"
+                      class="h-7 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-[11px] font-bold border border-emerald-500/30 flex items-center gap-1">
+                <span>⬇ Download</span>
+                <span>▾</span>
+              </button>
+              @if (exportMenuOpen()) {
+                <div class="absolute right-0 mt-1.5 w-60 rounded-xl border border-white/15 bg-[#0f172e] shadow-2xl p-3 z-50 space-y-2.5">
+                  <div>
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Download Scope</span>
+                    <div class="flex flex-col gap-1 text-xs">
+                      <label class="flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input type="radio" name="exportScope" [checked]="exportScope() === 'PAGE'" (change)="exportScope.set('PAGE')" />
+                        <span>Current Page ({{ res.rows.length }} rows)</span>
+                      </label>
+                      <label class="flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input type="radio" name="exportScope" [checked]="exportScope() === 'ALL'" (change)="exportScope.set('ALL')" />
+                        <span>All Available Results</span>
+                      </label>
+                      <label class="flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input type="radio" name="exportScope" [checked]="exportScope() === 'SELECTED'" (change)="exportScope.set('SELECTED')" />
+                        <span>Selected Rows ({{ selectedRowIndices().size }})</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="border-t border-white/10 pt-2 grid grid-cols-2 gap-1.5">
+                    <button (click)="downloadResults('CSV')" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-xs font-bold text-white">CSV</button>
+                    <button (click)="downloadResults('XLSX')" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-bold text-white">Excel (.xlsx)</button>
+                    <button (click)="downloadResults('JSON')" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-bold text-white">JSON</button>
+                    <button (click)="downloadResults('PDF')" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-xs font-bold text-white">PDF</button>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- BOTTOM WORKSPACE CONTENT -->
+      <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+
+        <!-- 1. RESULTS DATA GRID -->
+        @if (bottomTab() === 'results') {
+          @if (activeTab().isRunning) {
+            <div class="p-8 flex flex-col items-center justify-center gap-3">
+              <div class="h-8 w-8 animate-spin rounded-full border-2 border-cyan-400 border-t-transparent"></div>
+              <p class="text-xs font-semibold text-cyan-300">Executing query on {{ selectedConnection()?.name }}...</p>
+              <button (click)="stopActiveQuery()" class="px-3 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600 text-rose-200 text-xs font-bold border border-rose-500/40">
+                Cancel Query
+              </button>
+            </div>
+          } @else if (activeTab().error; as err) {
+            <div class="m-4 p-4 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-200">
+              <div class="font-bold text-rose-300 mb-1">⚠️ Query Execution Error</div>
+              <p class="font-mono whitespace-pre-wrap">{{ err }}</p>
+            </div>
+          } @else if (activeTab().result; as res) {
+            <div class="flex-1 overflow-auto min-h-0 bg-slate-950/40">
+              <table class="border-collapse text-left text-xs text-slate-200 w-max min-w-full">
+                <thead class="bg-slate-900/95 sticky top-0 z-10 border-b border-white/10">
+                  <tr>
+                    <th class="w-10 px-2.5 py-2 border-r border-white/5 text-center">
+                      <input type="checkbox" [checked]="areAllRowsSelected()" (change)="toggleAllRows()" />
+                    </th>
+                    <th class="w-12 px-2 py-2 border-r border-white/5 text-[10px] text-slate-500 font-mono text-center">#</th>
+                    @for (col of res.columns; track col) {
+                      <th [style.width.px]="columnWidths()[col] || 160"
+                          class="relative px-3 py-2 border-r border-white/5 font-bold uppercase text-[10px] tracking-wider text-slate-300 select-none">
+                        <div (click)="toggleSort(col)" class="flex items-center justify-between gap-1 cursor-pointer hover:text-white pr-2">
+                          <span class="truncate">{{ col }}</span>
+                          @if (sortColumn() === col) {
+                            <span class="text-cyan-400">{{ sortAsc() ? '▲' : '▼' }}</span>
+                          }
+                        </div>
+                        <div (mousedown)="startResize(col, $event)"
+                             class="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-indigo-500/60"></div>
+                      </th>
+                    }
+                    <th class="w-16 px-2 py-2 text-[10px] text-slate-500 text-center">Row</th>
+                  </tr>
+                  @if (showColumnFilterRow()) {
+                    <tr class="bg-slate-950/90 border-b border-white/10">
+                      <th class="px-2 py-1"></th>
+                      <th class="px-2 py-1 text-center">
+                        <button (click)="clearGridFilters()" class="text-[9px] text-rose-400 hover:underline">Reset</button>
+                      </th>
+                      @for (col of res.columns; track col) {
+                        <th class="px-1.5 py-1 border-r border-white/5">
+                          <input type="text"
+                                 [value]="columnFilters()[col] || ''"
+                                 (input)="setColumnFilter(col, $any($event.target).value)"
+                                 placeholder="Filter..."
+                                 class="w-full rounded bg-slate-900 border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 focus:outline-none focus:border-indigo-500" />
+                        </th>
+                      }
+                      <th></th>
+                    </tr>
+                  }
+                </thead>
+                <tbody class="divide-y divide-white/5 font-mono text-[11px]">
+                  @for (row of processedRows(); track row.__origIdx) {
+                    <tr class="hover:bg-indigo-500/10 transition-colors"
+                        [class.bg-indigo-500/15]="selectedRowIndices().has(row.__origIdx)">
+                      <td class="px-2.5 py-1.5 border-r border-white/5 text-center">
+                        <input type="checkbox"
+                               [checked]="selectedRowIndices().has(row.__origIdx)"
+                               (change)="toggleRowSelection(row.__origIdx)" />
+                      </td>
+                      <td class="px-2 py-1.5 border-r border-white/5 text-slate-500 text-center">{{ row.__origIdx + 1 + (res.page * res.pageSize) }}</td>
+                      @for (col of res.columns; track col) {
+                        <td [style.max-width.px]="columnWidths()[col] || 220"
+                            (click)="copyText(row[col] !== null && row[col] !== undefined ? '' + row[col] : 'NULL', 'Copied cell')"
+                            title="Click to copy cell value"
+                            class="px-3 py-1.5 border-r border-white/5 truncate cursor-pointer hover:bg-white/5">
+                          @if (row[col] === null || row[col] === undefined) {
+                            <span class="text-slate-600 italic">NULL</span>
+                          } @else {
+                            {{ row[col] }}
+                          }
+                        </td>
+                      }
+                      <td class="px-2 py-1.5 text-center">
+                        <button (click)="copyRow(row)" title="Copy Row as JSON"
+                                class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-[10px] text-slate-300 hover:text-white">
+                          📋
+                        </button>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td [attr.colspan]="res.columns.length + 3" class="p-8 text-center text-slate-500 text-xs">
+                        Query executed successfully, 0 rows returned.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Server-Side Pagination Footer -->
+            <div class="px-4 py-2 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <div class="flex items-center gap-2">
+                <span>Rows per page:</span>
+                <select [value]="activeTab().pageSize"
+                        (change)="changePageSize($any($event.target).value)"
+                        class="rounded bg-slate-900 border border-white/10 px-2 py-0.5 text-xs text-white">
+                  <option [value]="25">25</option>
+                  <option [value]="50">50</option>
+                  <option [value]="100">100</option>
+                  <option [value]="250">250</option>
+                  <option [value]="500">500</option>
+                </select>
+                <span>Showing {{ processedRows().length }} rows (Page {{ res.page + 1 }})</span>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button (click)="executeActiveQuery(res.page - 1)"
+                        [disabled]="res.page === 0"
+                        class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold">
+                  ← Prev
+                </button>
+                <button (click)="executeActiveQuery(res.page + 1)"
+                        [disabled]="!res.hasMore"
+                        class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold">
+                  Next →
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-500 text-xs">
+              <span class="text-2xl mb-2">⚡</span>
+              <p class="font-semibold text-slate-300">Ready to Query</p>
+              <p class="mt-1">Select a table from the Database Explorer or write a query above and press <strong>Execute</strong> (Ctrl+Enter).</p>
+            </div>
+          }
+        }
+
+        <!-- 2. QUERY HISTORY TAB -->
+        @if (bottomTab() === 'history') {
+          <div class="flex-1 flex flex-col min-h-0 p-3 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <input type="text"
+                       [value]="historySearch()"
+                       (input)="historySearch.set($any($event.target).value)"
+                       placeholder="Search history..."
+                       class="h-7 rounded-lg border border-white/10 bg-slate-950 px-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 w-56" />
+                <select [value]="historyStatusFilter()"
+                        (change)="historyStatusFilter.set($any($event.target).value)"
+                        class="h-7 rounded-lg border border-white/10 bg-slate-950 px-2 text-xs text-slate-200">
+                  <option value="ALL">All Statuses</option>
+                  <option value="SUCCESS">Success</option>
+                  <option value="FAILED">Failed</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+              </div>
+              <button (click)="dataHubService.clearHistory().subscribe()"
+                      class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white text-[11px] font-bold">
+                Clear History
+              </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto space-y-2 pr-1">
+              @for (h of filteredHistory(); track h.id) {
+                <div class="p-3 rounded-xl border border-white/10 bg-slate-900/50 hover:border-indigo-500/30 transition-all">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-2 text-[11px]">
+                      <span class="px-1.5 py-0.5 rounded font-bold uppercase text-[9px]"
+                            [class.bg-emerald-500/20]="h.status === 'SUCCESS'" [class.text-emerald-300]="h.status === 'SUCCESS'"
+                            [class.bg-rose-500/20]="h.status === 'FAILED'" [class.text-rose-300]="h.status === 'FAILED'"
+                            [class.bg-amber-500/20]="h.status === 'CANCELLED'" [class.text-amber-300]="h.status === 'CANCELLED'">
+                        {{ h.status }}
+                      </span>
+                      <span class="font-bold text-white">{{ getEngineIcon(h.engineType) }} {{ h.connectionName || h.engineType }}</span>
+                      @if (h.databaseName) {
+                        <span class="text-cyan-300 font-mono">/ {{ h.databaseName }}</span>
+                      }
+                      <span class="text-slate-500 font-mono">{{ h.durationMs }}ms · {{ h.rowCount }} rows</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[10px] text-slate-500 font-mono">{{ h.executedAt | date:'short' }}</span>
+                      <button (click)="rerunHistory(h, false)" class="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold">▶ Rerun</button>
+                      <button (click)="rerunHistory(h, true)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold">+ Tab</button>
+                    </div>
+                  </div>
+                  <pre class="p-2 rounded bg-slate-950/80 font-mono text-[11px] text-cyan-200 overflow-x-auto">{{ h.queryText }}</pre>
+                  @if (h.errorMessage) {
+                    <p class="mt-1 text-[11px] text-rose-400 font-mono">{{ h.errorMessage }}</p>
+                  }
+                </div>
+              } @empty {
+                <div class="p-8 text-center text-xs text-slate-500">No query executions recorded yet.</div>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- 3. SAVED QUERIES TAB (WITH FOLDERS & SHARING) -->
+        @if (bottomTab() === 'saved') {
+          <div class="flex-1 flex flex-col min-h-0 p-3 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button (click)="savedFolderFilter.set('ALL')"
+                        [class.bg-indigo-600]="savedFolderFilter() === 'ALL'"
+                        class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-bold text-slate-200">
+                  All Folders
+                </button>
+                @for (f of savedFolders(); track f) {
+                  <button (click)="savedFolderFilter.set(f)"
+                          [class.bg-indigo-600]="savedFolderFilter() === f"
+                          class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-bold text-slate-200">
+                    📁 {{ f }}
+                  </button>
+                }
+              </div>
+              <input type="text"
+                     [value]="savedSearch()"
+                     (input)="savedSearch.set($any($event.target).value)"
+                     placeholder="Search saved queries..."
+                     class="h-7 rounded-lg border border-white/10 bg-slate-950 px-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 w-56" />
+            </div>
+
+            <div class="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2.5 pr-1 content-start">
+              @for (q of filteredSavedQueries(); track q.id) {
+                <div class="p-3 rounded-xl border border-white/10 bg-slate-900/60 hover:border-indigo-500/40 transition-all flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <h4 class="text-xs font-bold text-white truncate">{{ q.title }}</h4>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-semibold">📁 {{ q.folder || 'Default' }}</span>
+                        @if (q.shared) {
+                          <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">Shared</span>
+                        }
+                      </div>
+                    </div>
+                    @if (q.description) {
+                      <p class="text-[11px] text-slate-400 mb-1.5 line-clamp-2">{{ q.description }}</p>
+                    }
+                    <pre class="p-2 rounded bg-slate-950/80 font-mono text-[10px] text-cyan-200 truncate mb-2">{{ q.queryText }}</pre>
+                  </div>
+                  <div class="flex items-center justify-between pt-2 border-t border-white/5">
+                    <span class="text-[10px] text-slate-500 font-mono">{{ q.engineType || q.queryType }}</span>
+                    <div class="flex items-center gap-1.5">
+                      <button (click)="openSaveQueryModal(q)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold">Edit</button>
+                      <button (click)="deleteSavedQuery(q)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white text-[10px] font-semibold">Delete</button>
+                      <button (click)="loadSavedQuery(q, false)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-[10px] font-bold">Load</button>
+                      <button (click)="loadSavedQuery(q, true)" class="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold">▶ Run</button>
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="col-span-2 p-8 text-center text-xs text-slate-500">No saved queries in this folder.</div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ========================================== -->
+<!-- MODAL: SAVE / EDIT / SHARE QUERY           -->
+<!-- ========================================== -->
+@if (showSaveModal()) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl border border-white/10 bg-[#0f172e] p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">{{ editingSavedQueryId() ? 'Edit Saved Query' : 'Save Query to Folder' }}</h3>
+        <button (click)="showSaveModal.set(false)" class="text-slate-400 hover:text-white text-xs">✕</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Query Title</label>
+          <input type="text" [value]="saveFormTitle()" (input)="saveFormTitle.set($any($event.target).value)"
+                 class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Folder</label>
+          <input type="text" [value]="saveFormFolder()" (input)="saveFormFolder.set($any($event.target).value)"
+                 placeholder="e.g. Finance, NOC, Analytics"
+                 class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Description</label>
+          <input type="text" [value]="saveFormDescription()" (input)="saveFormDescription.set($any($event.target).value)"
+                 class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none" />
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-950/70 border border-white/10 space-y-2">
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+            <input type="checkbox" [checked]="saveFormShared()" (change)="saveFormShared.set($any($event.target).checked)" />
+            <span>Share query with authorized team users</span>
+          </label>
+          @if (saveFormShared()) {
+            <input type="text" [value]="saveFormSharedWith()" (input)="saveFormSharedWith.set($any($event.target).value)"
+                   placeholder="* for all tenant users, or comma-separated usernames"
+                   class="w-full rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none" />
+          }
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button (click)="showSaveModal.set(false)" class="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white">Cancel</button>
+        <button (click)="confirmSaveQuery()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white">Save Query</button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ========================================== -->
+<!-- MODAL: MULTI-ENGINE CONNECTION MANAGER     -->
+<!-- ========================================== -->
+@if (showConnectionModal()) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+    <div class="w-full max-w-2xl max-h-[90vh] rounded-2xl border border-white/10 bg-[#0c1126] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-white/10 bg-slate-950/60 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">{{ editingConnId() ? 'Edit Database Connection' : 'New Multi-Engine Database Connection' }}</h3>
+          <p class="text-xs text-slate-400">PostgreSQL, MySQL, SQL Server, MongoDB, Hive, Trino, Impala, Spark SQL, ClickHouse &amp; Elasticsearch</p>
+        </div>
+        <button (click)="showConnectionModal.set(false)" class="text-slate-400 hover:text-white text-sm p-1">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Connection Name</label>
+            <input type="text" [value]="connName()" (input)="connName.set($any($event.target).value)"
+                   placeholder="e.g. Prod Analytics Trino"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Query Engine</label>
+            <select [value]="connEngine()" (change)="onConnEngineChange($any($event.target).value)"
+                    class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none">
+              @for (d of allDialects(); track d.id) {
+                <option [value]="d.id">{{ d.icon }} {{ d.label }} ({{ d.defaultPort }})</option>
+              }
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Port</label>
+            <input type="number" [value]="connPort()" (input)="connPort.set(+$any($event.target).value)"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Host / Endpoint</label>
+            <input type="text" [value]="connHost()" (input)="connHost.set($any($event.target).value)"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Database / Catalog / Index</label>
+            <input type="text" [value]="connDatabase()" (input)="connDatabase.set($any($event.target).value)"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Username</label>
+            <input type="text" [value]="connUsername()" (input)="connUsername.set($any($event.target).value)"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Password</label>
+            <input type="password" [value]="connPassword()" (input)="connPassword.set($any($event.target).value)"
+                   [placeholder]="editingConnId() ? 'Leave blank to keep existing password' : 'Encrypted at rest (never exposed)'"
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">Custom Connection / JDBC URL (Optional Override)</label>
+            <input type="text" [value]="connJdbcUrl()" (input)="connJdbcUrl.set($any($event.target).value)"
+                   placeholder="e.g. mongodb://user:pass@host:27017/db or jdbc:trino://..."
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+              Engine-Specific Parameters JSON (Optional · e.g. {{ dataHubService.getDialect(connEngine()).extraParamKeys.join(', ') }})
+            </label>
+            <input type="text" [value]="connExtraParams()" (input)="connExtraParams.set($any($event.target).value)"
+                   placeholder='{"authSource":"admin"}'
+                   class="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div class="sm:col-span-2 flex flex-wrap items-center gap-6 pt-1">
+            <label class="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+              <input type="checkbox" [checked]="connReadOnly()" (change)="connReadOnly.set($any($event.target).checked)" />
+              <span>🔒 Read-Only Connection (Recommended)</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+              <input type="checkbox" [checked]="connSslEnabled()" (change)="connSslEnabled.set($any($event.target).checked)" />
+              <span>🛡️ Enable SSL / TLS</span>
+            </label>
+          </div>
+        </div>
+
+        @if (connTestResult(); as tr) {
+          <div class="p-3 rounded-xl border text-xs font-semibold flex items-center justify-between"
+               [class.bg-emerald-950/40]="tr.success" [class.border-emerald-500/30]="tr.success" [class.text-emerald-300]="tr.success"
+               [class.bg-rose-950/40]="!tr.success" [class.border-rose-500/30]="!tr.success" [class.text-rose-300]="!tr.success">
+            <span>{{ tr.success ? '✓' : '⚠️' }} {{ tr.message }}</span>
+            @if (tr.pingMs) {
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/20">{{ tr.pingMs }}ms</span>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-white/10 bg-slate-950/80 flex items-center justify-between">
+        <button (click)="testConnModal()" [disabled]="datasourceService.isTesting()"
+                class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-white/10">
+          {{ datasourceService.isTesting() ? 'Testing...' : '⚡ Test Connection' }}
+        </button>
+        <div class="flex items-center gap-2">
+          <button (click)="showConnectionModal.set(false)" class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">Cancel</button>
+          <button (click)="saveConnModal()" [disabled]="isSavingConn()"
+                  class="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-lg">
+            {{ isSavingConn() ? 'Saving...' : (editingConnId() ? 'Save Changes' : 'Save & Connect') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+}

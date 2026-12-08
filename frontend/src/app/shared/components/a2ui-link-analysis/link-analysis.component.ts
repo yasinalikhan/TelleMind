@@ -32,7 +32,8 @@ export interface GraphLink {
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="rounded-2xl border border-white/10 bg-slate-900/80 p-5 shadow-2xl backdrop-blur-md flex flex-col h-full overflow-hidden">
+    <div [style.height.px]="props().widgetHeight || null"
+         class="rounded-2xl border border-white/10 bg-slate-900/80 p-5 shadow-2xl backdrop-blur-md flex flex-col h-full overflow-hidden">
       <!-- Link Analysis Header -->
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
@@ -88,7 +89,8 @@ export interface GraphLink {
       </div>
 
       <!-- Graph Viewport & Canvas Area -->
-      <div class="relative flex-1 w-full min-h-[380px] rounded-xl overflow-hidden border border-white/10 bg-[#090d1f] select-none flex">
+      <div [class.min-h-[380px]]="!props().widgetHeight"
+           class="relative flex-1 min-h-0 w-full rounded-xl overflow-hidden border border-white/10 bg-[#090d1f] select-none flex">
         
         <!-- Network SVG Canvas -->
         <svg class="w-full h-full cursor-grab active:cursor-grabbing" (mousedown)="onCanvasMouseDown($event)" (mousemove)="onCanvasMouseMove($event)" (mouseup)="onCanvasMouseUp()">
@@ -249,7 +251,14 @@ export interface GraphLink {
         }
       </div>
     </div>
-  `
+  `,
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  `]
 })
 export class LinkAnalysisComponent implements OnInit, OnDestroy {
   id = input<string>('');

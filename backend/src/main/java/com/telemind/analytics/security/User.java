@@ -22,20 +22,25 @@ public class User {
     @Column(name = "tenant_id", nullable = false)
     private String tenantId;
 
+    @Column(name = "organization_name")
+    private String organizationName;
+
     @Column(nullable = false)
     private boolean enabled = true;
 
-    public Long getId()              { return id; }
-    public String getUsername()      { return username; }
-    public String getPassword()      { return password; }
-    public String getRole()          { return role; }
-    public String getTenantId()      { return tenantId; }
-    public boolean isEnabled()       { return enabled; }
+    public Long getId()                      { return id; }
+    public String getUsername()              { return username; }
+    public String getPassword()              { return password; }
+    public String getRole()                  { return role; }
+    public String getTenantId()              { return tenantId; }
+    public String getOrganizationName()      { return organizationName; }
+    public boolean isEnabled()               { return enabled; }
 
-    public void setId(Long id)               { this.id = id; }
-    public void setUsername(String username) { this.username = username; }
-    public void setPassword(String password) { this.password = password; }
-    public void setRole(String role)         { this.role = role; }
-    public void setTenantId(String tenantId) { this.tenantId = tenantId; }
-    public void setEnabled(boolean enabled)  { this.enabled = enabled; }
+    public void setId(Long id)                               { this.id = id; }
+    public void setUsername(String username)                 { this.username = username; }
+    public void setPassword(String password)                 { this.password = password; }
+    public void setRole(String role)                         { this.role = role; }
+    public void setTenantId(String tenantId)                 { this.tenantId = tenantId; }
+    public void setOrganizationName(String organizationName) { this.organizationName = organizationName; }
+    public void setEnabled(boolean enabled)                  { this.enabled = enabled; }
 }

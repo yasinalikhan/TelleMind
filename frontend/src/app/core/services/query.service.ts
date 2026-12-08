@@ -6,10 +6,17 @@ export interface SavedQuery {
   id?: number;
   title: string;
   queryText: string;
-  queryType: 'SQL' | 'NATURAL_LANGUAGE';
+  queryType: 'SQL' | 'NATURAL_LANGUAGE' | string;
   description?: string;
   category?: string;
   chartType?: string;
+  folder?: string;
+  connectionId?: number | null;
+  databaseName?: string;
+  engineType?: string;
+  createdBy?: string;
+  shared?: boolean;
+  sharedWith?: string;
   tenantId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -81,6 +88,12 @@ export class QueryService {
             description: query.description || '',
             category: query.category || 'General',
             chartType: query.chartType || 'bar',
+            folder: query.folder || 'Default',
+            connectionId: query.connectionId ?? null,
+            databaseName: query.databaseName,
+            engineType: query.engineType,
+            shared: !!query.shared,
+            sharedWith: query.sharedWith,
             tenantId: tenantId,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
@@ -89,6 +102,30 @@ export class QueryService {
         }),
         tap((saved) => {
           const updated = [saved, ...this.savedQueries().filter(q => q.id !== saved.id)];
+          this.savedQueries.set(updated);
+          localStorage.setItem(localKey, JSON.stringify(updated));
+        })
+      );
+  }
+
+  updateQuery(id: number, patch: Partial<SavedQuery>): Observable<SavedQuery> {
+    const tenantId = localStorage.getItem('tenantId') || 'tenant_1';
+    const localKey = `telemind_saved_queries_${tenantId}`;
+
+    return this.http.put<SavedQuery>(`${this.apiUrl}/${id}`, patch, { headers: this.getHeaders() })
+      .pipe(
+        catchError(() => {
+          const existing = this.savedQueries().find(q => q.id === id);
+          const merged: SavedQuery = {
+            ...(existing || { title: 'Untitled', queryText: '', queryType: 'SQL' }),
+            ...patch,
+            id,
+            updatedAt: new Date().toISOString()
+          };
+          return of(merged);
+        }),
+        tap((updatedItem) => {
+          const updated = this.savedQueries().map(q => q.id === id ? updatedItem : q);
           this.savedQueries.set(updated);
           localStorage.setItem(localKey, JSON.stringify(updated));
         })

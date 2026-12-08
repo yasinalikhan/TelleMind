@@ -4,7 +4,8 @@ import { Component, input } from '@angular/core';
   selector: 'a2ui-kpi',
   standalone: true,
   template: `
-    <div class="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-[1.02] hover:border-indigo-500/30 hover:shadow-indigo-500/10">
+    <div [style.height.px]="props().widgetHeight || null"
+         class="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl backdrop-blur-md h-full flex flex-col justify-between transition-all duration-300 hover:border-indigo-500/30 hover:shadow-indigo-500/10">
       <!-- Accent Glow -->
       <div class="absolute -right-10 -top-10 h-24 w-24 rounded-full bg-indigo-500/10 blur-2xl"></div>
       
@@ -30,7 +31,14 @@ import { Component, input } from '@angular/core';
         <span>+18.7% from pre-scheduled forecast</span>
       </div>
     </div>
-  `
+  `,
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  `]
 })
 export class KpiComponent {
   id = input<string>('');
