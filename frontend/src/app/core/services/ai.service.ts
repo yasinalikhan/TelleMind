@@ -10,7 +10,7 @@ export class AiService {
   private http = inject(HttpClient);
   private baseUrl = 'http://localhost:8080/api/analytics';
 
-  postQuery(queryText: string): Observable<A2UIResponse> {
+  postQuery(queryText: string, preferredVisualization?: string): Observable<A2UIResponse> {
     const token = localStorage.getItem('token');
     const tenantId = localStorage.getItem('tenantId') || 'tenant_1';
 
@@ -20,6 +20,11 @@ export class AiService {
       'X-Tenant-ID': tenantId
     });
 
-    return this.http.post<A2UIResponse>(`${this.baseUrl}/query`, { query: queryText }, { headers });
+    const payload: Record<string, any> = { query: queryText };
+    if (preferredVisualization && preferredVisualization !== 'auto') {
+      payload['preferredVisualization'] = preferredVisualization;
+    }
+
+    return this.http.post<A2UIResponse>(`${this.baseUrl}/query`, payload, { headers });
   }
 }

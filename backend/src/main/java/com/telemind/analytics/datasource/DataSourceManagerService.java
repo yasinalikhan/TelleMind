@@ -77,28 +77,30 @@ public class DataSourceManagerService {
 
     public DataSourceConfig save(DataSourceConfig config) {
         String tenantId = TenantContext.getCurrentTenant();
-        if (tenantId == null) tenantId = "tenant_1";
-        config.setTenantId(tenantId);
+        if (tenantId == null || tenantId.isBlank() || "tenant_default".equals(tenantId)) {
+            tenantId = "tenant_1";
+        }
+        config.setId(null);
+        config.setTenantId(truncate(tenantId, 50));
+
+        normalizeFields(config);
 
         if (config.getPassword() != null && !config.getPassword().isBlank()) {
             config.setPassword(encryptionService.encrypt(config.getPassword()));
         }
 
         if ((config.getJdbcUrl() == null || config.getJdbcUrl().isBlank()) && jdbcAdapter.supports(config.getDbType())) {
-            config.setJdbcUrl(resolveJdbcUrl(config));
+            config.setJdbcUrl(truncate(resolveJdbcUrl(config), 500));
+        } else if (config.getJdbcUrl() != null) {
+            config.setJdbcUrl(truncate(config.getJdbcUrl().trim(), 500));
         }
 
-        Map<String, Object> testResult = testConnection(config);
-        config.setLastTestedAt(LocalDateTime.now());
-        config.setUpdatedAt(LocalDateTime.now());
-        if (Boolean.TRUE.equals(testResult.get("success"))) {
-            config.setStatus("CONNECTED");
-            if (testResult.get("dbInfo") != null) {
-                config.setEngineVersion(String.valueOf(testResult.get("dbInfo")));
-            }
-        } else {
-            config.setStatus("FAILED");
+        applyConnectionTestResult(config);
+        LocalDateTime now = LocalDateTime.now();
+        if (config.getCreatedAt() == null) {
+            config.setCreatedAt(now);
         }
+        config.setUpdatedAt(now);
 
         return repository.save(config);
     }
@@ -117,29 +119,77 @@ public class DataSourceManagerService {
         existing.setSslEnabled(incoming.isSslEnabled());
         existing.setExtraParams(incoming.getExtraParams());
 
+        normalizeFields(existing);
+
         if (incoming.getPassword() != null && !incoming.getPassword().isBlank()) {
             existing.setPassword(encryptionService.encrypt(incoming.getPassword()));
         }
 
         if (incoming.getJdbcUrl() != null && !incoming.getJdbcUrl().isBlank()) {
-            existing.setJdbcUrl(incoming.getJdbcUrl());
+            existing.setJdbcUrl(truncate(incoming.getJdbcUrl().trim(), 500));
         } else if (jdbcAdapter.supports(existing.getDbType())) {
-            existing.setJdbcUrl(jdbcAdapter.resolveJdbcUrl(existing, existing.getDatabaseName()));
+            existing.setJdbcUrl(truncate(jdbcAdapter.resolveJdbcUrl(existing, existing.getDatabaseName()), 500));
         }
 
-        Map<String, Object> testResult = testConnection(existing);
-        existing.setLastTestedAt(LocalDateTime.now());
+        applyConnectionTestResult(existing);
         existing.setUpdatedAt(LocalDateTime.now());
-        if (Boolean.TRUE.equals(testResult.get("success"))) {
-            existing.setStatus("CONNECTED");
-            if (testResult.get("dbInfo") != null) {
-                existing.setEngineVersion(String.valueOf(testResult.get("dbInfo")));
-            }
-        } else {
-            existing.setStatus("FAILED");
-        }
 
         return repository.save(existing);
+    }
+
+    private void normalizeFields(DataSourceConfig config) {
+        config.setName(truncate(nonBlankOrDefault(config.getName(), "Untitled Connection"), 100));
+        config.setDbType(truncate(nonBlankOrDefault(config.getDbType(), "POSTGRESQL").toUpperCase(Locale.ROOT), 50));
+        config.setHost(truncate(nonBlankOrDefault(config.getHost(), extractHostFromUrl(config.getJdbcUrl())), 255));
+        if (config.getPort() <= 0) {
+            config.setPort(5432);
+        }
+        config.setDatabaseName(truncate(nonBlankOrDefault(config.getDatabaseName(), "default"), 100));
+        config.setUsername(truncate(config.getUsername() != null ? config.getUsername().trim() : "", 100));
+    }
+
+    private void applyConnectionTestResult(DataSourceConfig config) {
+        config.setLastTestedAt(LocalDateTime.now());
+        try {
+            Map<String, Object> testResult = testConnection(config);
+            if (Boolean.TRUE.equals(testResult.get("success"))) {
+                config.setStatus("CONNECTED");
+                if (testResult.get("dbInfo") != null) {
+                    config.setEngineVersion(truncate(String.valueOf(testResult.get("dbInfo")), 150));
+                }
+            } else {
+                config.setStatus("FAILED");
+            }
+        } catch (Exception e) {
+            log.warn("Non-fatal error testing connection '{}' during save: {}", config.getName(), e.getMessage());
+            config.setStatus("FAILED");
+        }
+    }
+
+    private String nonBlankOrDefault(String value, String fallback) {
+        return (value != null && !value.isBlank()) ? value.trim() : fallback;
+    }
+
+    private String extractHostFromUrl(String url) {
+        if (url == null || url.isBlank()) return "localhost";
+        try {
+            int idx = url.indexOf("://");
+            String rest = idx >= 0 ? url.substring(idx + 3) : url;
+            int atIdx = rest.indexOf('@');
+            if (atIdx >= 0) rest = rest.substring(atIdx + 1);
+            int slashIdx = rest.indexOf('/');
+            if (slashIdx >= 0) rest = rest.substring(0, slashIdx);
+            int colonIdx = rest.indexOf(':');
+            if (colonIdx > 0) rest = rest.substring(0, colonIdx);
+            return rest.isBlank() ? "custom-url" : rest;
+        } catch (Exception e) {
+            return "custom-url";
+        }
+    }
+
+    private String truncate(String s, int maxLen) {
+        if (s == null) return null;
+        return s.length() > maxLen ? s.substring(0, maxLen) : s;
     }
 
     public List<DataSourceConfig> listForCurrentTenant() {

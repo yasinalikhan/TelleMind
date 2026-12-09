@@ -148,4 +148,23 @@ public class DashboardControllerTest {
         assertEquals(HttpStatus.OK, response.getStatusCode());
         verify(dashboardRepository, times(1)).delete(existing);
     }
+
+    @Test
+    public void testSaveWorkspace_NullLayoutConfigDefaultsToEmptyArray() {
+        when(dashboardRepository.save(any(DashboardConfig.class))).thenAnswer(invocation -> {
+            DashboardConfig cfg = invocation.getArgument(0);
+            cfg.setId(50L);
+            return cfg;
+        });
+
+        Map<String, Object> request = new HashMap<>();
+        request.put("name", "Null Layout Workspace");
+        request.put("layoutConfig", null);
+
+        ResponseEntity<?> response = dashboardController.saveWorkspace(request);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        DashboardConfig result = (DashboardConfig) response.getBody();
+        assertNotNull(result);
+        assertEquals("[]", result.getLayoutConfig());
+    }
 }

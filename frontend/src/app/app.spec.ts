@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { App } from './app';
 import { DashboardService, DashboardConfig } from './core/services/dashboard.service';
 
@@ -96,5 +96,79 @@ describe('App', () => {
     expect(app.selectedWidgetId()).toBeNull();
     expect(compiled.textContent).not.toContain('Adjust Selected Chart Size:');
     expect(compiled.querySelector('[title="Drag to reposition widget"]')).toBeNull();
+  });
+
+  it('should save chart to target dashboard even when select emits string ID and preserve existing widgets', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    const dashboardService = TestBed.inject(DashboardService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    dashboardService.token.set('test-token');
+    const targetDb: DashboardConfig = {
+      id: 42,
+      name: 'Target Revenue Dashboard',
+      tenantId: 'tenant_1',
+      layoutConfig: JSON.stringify([
+        { id: 'existing_1', type: 'kpi', props: { title: 'Existing KPI', value: 100 } }
+      ])
+    };
+    dashboardService.dashboards.set([targetDb]);
+    app.selectDashboard(targetDb);
+
+    // Simulate a copilot query result
+    app.lastQueryResponse.set({
+      version: '1.0.0',
+      page: {
+        title: 'AI Query Result',
+        layout: 'grid',
+        components: [
+          { id: 'ai_chart_1', type: 'chart', props: { chartType: 'bar', title: 'New AI Chart', data: [{ region: 'Kabul', amount: 500 }] } }
+        ]
+      },
+      actions: []
+    });
+
+    // Open Save Chart Modal and simulate <select> (change) passing string '42'
+    app.openSaveChartModal(app.lastQueryResponse()!.page.components[0]);
+    app.setChartTargetDashboardId('42');
+    expect(app.chartTargetDashboardId()).toBe(42);
+
+    app.confirmSaveChartToDashboard();
+
+    const req = httpMock.expectOne('http://localhost:8080/api/dashboards/save');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body.id).toBe(42);
+    const savedLayout = JSON.parse(req.request.body.layoutConfig);
+    expect(savedLayout.length).toBe(2);
+    expect(savedLayout[0].id).toBe('existing_1');
+    expect(savedLayout[1].props.title).toBe('New AI Chart');
+
+    req.flush({
+      ...targetDb,
+      layoutConfig: req.request.body.layoutConfig
+    });
+
+    expect(app.showSaveChartModal()).toBe(false);
+    expect(app.activeStudioTab()).toBe('canvas');
+    expect(dashboardService.activePage()?.page.components.length).toBe(2);
+  });
+
+  it('should propagate error when saving workspace to backend fails instead of faking success', () => {
+    const dashboardService = TestBed.inject(DashboardService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    let receivedError = false;
+    let receivedSuccess = false;
+    dashboardService.saveWorkspace('Fail Workspace', '[]').subscribe({
+      next: () => { receivedSuccess = true; },
+      error: () => { receivedError = true; }
+    });
+
+    const req = httpMock.expectOne('http://localhost:8080/api/dashboards/save');
+    req.flush({ error: 'Database unavailable' }, { status: 500, statusText: 'Internal Server Error' });
+
+    expect(receivedSuccess).toBe(false);
+    expect(receivedError).toBe(true);
   });
 });

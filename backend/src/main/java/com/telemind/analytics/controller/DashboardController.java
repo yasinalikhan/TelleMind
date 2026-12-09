@@ -1,5 +1,6 @@
 package com.telemind.analytics.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.telemind.analytics.model.DashboardConfig;
 import com.telemind.analytics.repository.DashboardRepository;
 import com.telemind.analytics.security.TenantContext;
@@ -17,8 +18,10 @@ import java.util.Optional;
 public class DashboardController {
 
     private static final Logger log = LoggerFactory.getLogger(DashboardController.class);
+    private static final int MAX_NAME_LENGTH = 150;
 
     private final DashboardRepository dashboardRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DashboardController(DashboardRepository dashboardRepository) {
         this.dashboardRepository = dashboardRepository;
@@ -46,10 +49,10 @@ public class DashboardController {
     @PostMapping
     public ResponseEntity<?> createDashboard(@RequestBody Map<String, String> request) {
         String tenantId = TenantContext.getCurrentTenant();
-        String name = request.get("name");
-        String layoutConfig = request.getOrDefault("layoutConfig", "[]");
+        String name = normalizeName(request.get("name"));
+        String layoutConfig = normalizeLayoutConfig(request.get("layoutConfig"));
 
-        if (name == null || name.trim().isEmpty()) {
+        if (name == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Workspace name is required"));
         }
 
@@ -66,38 +69,29 @@ public class DashboardController {
     @PostMapping("/save")
     public ResponseEntity<?> saveWorkspace(@RequestBody Map<String, Object> request) {
         String tenantId = TenantContext.getCurrentTenant();
-        String name = (String) request.get("name");
-        String layoutConfig = (String) request.getOrDefault("layoutConfig", "[]");
+        String name = normalizeName(request.get("name") != null ? String.valueOf(request.get("name")) : null);
+        String layoutConfig = normalizeLayoutConfig(request.get("layoutConfig"));
         Object idObj = request.get("id");
 
-        if (name == null || name.trim().isEmpty()) {
+        if (name == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Workspace name is required"));
         }
 
-        DashboardConfig config;
-        if (idObj != null) {
-            try {
-                Long id = Long.valueOf(idObj.toString());
-                Optional<DashboardConfig> existingOpt = dashboardRepository.findByIdAndTenantId(id, tenantId);
-                if (existingOpt.isPresent()) {
-                    config = existingOpt.get();
-                    config.setName(name);
-                    config.setLayoutConfig(layoutConfig);
-                    log.info("Updating existing workspace {} ('{}') in database for tenant: {}", id, name, tenantId);
-                } else {
-                    config = new DashboardConfig();
-                    config.setName(name);
-                    config.setTenantId(tenantId);
-                    config.setLayoutConfig(layoutConfig);
-                    log.info("Workspace ID {} not found, creating new workspace '{}' in database for tenant: {}", id, name, tenantId);
-                }
-            } catch (NumberFormatException e) {
-                config = new DashboardConfig();
+        DashboardConfig config = null;
+        Long parsedId = parseId(idObj);
+        if (parsedId != null) {
+            Optional<DashboardConfig> existingOpt = dashboardRepository.findByIdAndTenantId(parsedId, tenantId);
+            if (existingOpt.isPresent()) {
+                config = existingOpt.get();
                 config.setName(name);
-                config.setTenantId(tenantId);
                 config.setLayoutConfig(layoutConfig);
+                log.info("Updating existing workspace {} ('{}') in database for tenant: {}", parsedId, name, tenantId);
+            } else {
+                log.info("Workspace ID {} not found for tenant {}, creating new workspace '{}'", parsedId, tenantId, name);
             }
-        } else {
+        }
+
+        if (config == null) {
             config = new DashboardConfig();
             config.setName(name);
             config.setTenantId(tenantId);
@@ -117,11 +111,13 @@ public class DashboardController {
             return ResponseEntity.notFound().build();
         }
 
-        String name = request.get("name");
-        String layoutConfig = request.get("layoutConfig");
+        String name = normalizeName(request.get("name"));
+        String layoutConfig = request.containsKey("layoutConfig")
+                ? normalizeLayoutConfig(request.get("layoutConfig"))
+                : null;
 
         DashboardConfig config = configOpt.get();
-        if (name != null && !name.trim().isEmpty()) {
+        if (name != null) {
             config.setName(name);
         }
         if (layoutConfig != null) {
@@ -144,5 +140,36 @@ public class DashboardController {
         log.info("Deleting dashboard/workspace {} for tenant: {}", id, tenantId);
         dashboardRepository.delete(configOpt.get());
         return ResponseEntity.ok(Map.of("message", "Workspace deleted successfully"));
+    }
+
+    private String normalizeName(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        return trimmed.length() > MAX_NAME_LENGTH ? trimmed.substring(0, MAX_NAME_LENGTH) : trimmed;
+    }
+
+    private String normalizeLayoutConfig(Object raw) {
+        if (raw == null) return "[]";
+        if (raw instanceof String s) {
+            return s.isBlank() ? "[]" : s;
+        }
+        try {
+            return objectMapper.writeValueAsString(raw);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    private Long parseId(Object idObj) {
+        if (idObj == null) return null;
+        if (idObj instanceof Number n) return n.longValue();
+        String s = idObj.toString().trim();
+        if (s.isEmpty()) return null;
+        try {
+            return Long.valueOf(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

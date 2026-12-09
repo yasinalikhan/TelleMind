@@ -113,4 +113,54 @@ public class VisualizationServiceTest {
         assertEquals("chart", candlestick.componentType());
         assertEquals("candlestick", candlestick.props().get("chartType"));
     }
+
+    @Test
+    public void testPreferredVisualizationOverridesSqlResult() {
+        Map<String, Object> r1 = new LinkedHashMap<>();
+        r1.put("category", "5G Data");
+        r1.put("total_sales", 45000);
+        Map<String, Object> r2 = new LinkedHashMap<>();
+        r2.put("category", "Voice");
+        r2.put("total_sales", 18000);
+        Map<String, Object> r3 = new LinkedHashMap<>();
+        r3.put("category", "SMS");
+        r3.put("total_sales", 6500);
+        List<Map<String, Object>> data = List.of(r1, r2, r3);
+
+        var bar = service.decideVisualization("SELECT category, SUM(amount) AS total_sales FROM revenue GROUP BY category", data, "bar");
+        assertEquals("chart", bar.componentType());
+        assertEquals("bar", bar.props().get("chartType"));
+        assertEquals("category", bar.props().get("xAxis"));
+        assertEquals("total_sales", bar.props().get("yAxis"));
+
+        var table = service.decideVisualization("SELECT category, SUM(amount) AS total_sales FROM revenue GROUP BY category", data, "table");
+        assertEquals("table", table.componentType());
+        assertEquals(List.of("category", "total_sales"), table.props().get("columns"));
+
+        var treemap = service.decideVisualization("SELECT category, SUM(amount) AS total_sales FROM revenue GROUP BY category", data, "treemap");
+        assertEquals("chart", treemap.componentType());
+        assertEquals("treemap", treemap.props().get("chartType"));
+        assertEquals("category", treemap.props().get("labelKey"));
+        assertEquals("total_sales", treemap.props().get("valueKey"));
+    }
+
+    @Test
+    public void testExplicitNaturalLanguageChartAndTableIntent() {
+        List<Map<String, Object>> data = List.of(
+                new LinkedHashMap<>(Map.of("region", "Kabul", "amount", 29000)),
+                new LinkedHashMap<>(Map.of("region", "Herat", "amount", 18000))
+        );
+
+        var barNl = service.decideVisualization("Show revenue by region as bar chart", data);
+        assertEquals("chart", barNl.componentType());
+        assertEquals("bar", barNl.props().get("chartType"));
+
+        var tableNl = service.decideVisualization("Show revenue by region in a table", data);
+        assertEquals("table", tableNl.componentType());
+
+        var areaNl = service.decideVisualization("Show revenue trend as area chart",
+                List.of(Map.of("date", "2026-07-01", "amount", 1200), Map.of("date", "2026-07-02", "amount", 1500)));
+        assertEquals("chart", areaNl.componentType());
+        assertEquals("area", areaNl.props().get("chartType"));
+    }
 }

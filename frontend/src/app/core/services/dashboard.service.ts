@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, retry } from 'rxjs';
 import { A2UIComponent, A2UIResponse } from '../models/a2ui.model';
 
 export interface DashboardConfig {
@@ -295,6 +295,37 @@ export class DashboardService {
     return defaults;
   }
 
+  public parseLayoutComponents(layoutConfig?: string | null): A2UIComponent[] {
+    if (!layoutConfig) return [];
+    try {
+      const parsed = typeof layoutConfig === 'string' ? JSON.parse(layoutConfig) : layoutConfig;
+      const rawList: any[] = Array.isArray(parsed)
+        ? parsed
+        : (parsed && Array.isArray(parsed.components) ? parsed.components : []);
+      return rawList
+        .filter(c => c && typeof c === 'object')
+        .map((c, idx) => {
+          const props = { ...(c.props || {}) };
+          if (c.layout) {
+            if (props['colSpan'] == null && c.layout.colSpan != null) props['colSpan'] = c.layout.colSpan;
+            if (props['widgetHeight'] == null && c.layout.height != null) props['widgetHeight'] = c.layout.height;
+          }
+          if (props['title'] == null && props['label'] != null) {
+            props['title'] = props['label'];
+          }
+          return {
+            ...c,
+            id: c.id || `widget_${idx}_${Date.now()}`,
+            type: typeof c.type === 'string' ? c.type.toLowerCase() : 'chart',
+            props
+          } as A2UIComponent;
+        });
+    } catch (e) {
+      console.error('Failed to parse dashboard layoutConfig:', e);
+      return [];
+    }
+  }
+
   // ==========================================
   // ACTIVE WORKSPACE RESTORATION
   // ==========================================
@@ -314,61 +345,67 @@ export class DashboardService {
       if (target.id) {
         this.setStoredActiveWorkspaceId(target.id);
       }
-      try {
-        const comps = JSON.parse(target.layoutConfig) as A2UIComponent[];
-        this.activePage.set({
-          version: '1.0.0',
-          page: {
-            title: target.name,
-            layout: 'grid',
-            components: comps
-          },
-          actions: []
-        });
-      } catch (e) {
-        console.error('Failed to parse dashboard layoutConfig:', e);
-      }
+      const comps = this.parseLayoutComponents(target.layoutConfig);
+      this.activePage.set({
+        version: '1.0.0',
+        page: {
+          title: target.name,
+          layout: 'grid',
+          components: comps
+        },
+        actions: []
+      });
       return target;
     }
     return null;
   }
 
   private getHeaders(): HttpHeaders {
-    return new HttpHeaders({
+    const token = this.token() || localStorage.getItem('token');
+    const tenantId = this.tenantId() || localStorage.getItem('tenantId') || 'tenant_1';
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${this.token() || localStorage.getItem('token')}`,
-      'X-Tenant-ID': this.tenantId()
-    });
+      'X-Tenant-ID': tenantId
+    };
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return new HttpHeaders(headers);
   }
 
-  login(username: string, password: string, tenant?: string): void {
+  login(username: string, password: string, tenant?: string): Observable<any> {
     this.loading.set(true);
     this.error.set(null);
-    this.http.post<{ token: string; username: string; tenantId: string; organizationName?: string }>(
-      this.authUrl,
-      { username, password }
-    ).subscribe({
-      next: (res) => {
-        const resolvedTenant = res.tenantId || tenant || 'tenant_1';
-        const orgName = res.organizationName || 'My Organization';
-        localStorage.setItem('token', res.token);
-        localStorage.setItem('tenantId', resolvedTenant);
-        localStorage.setItem('organizationName', orgName);
-        this.token.set(res.token);
-        this.tenantId.set(resolvedTenant);
-        this.organizationName.set(orgName);
-        this.loading.set(false);
-        // Reload workspaces for the authenticated customer tenant
-        const tenantWorkspaces = this.getInitialWorkspaces();
-        this.dashboards.set(tenantWorkspaces);
-        this.restoreActiveWorkspace();
-        this.loadDashboards();
-      },
-      error: (err) => {
-        console.error('Login failed:', err);
-        this.error.set(err.error?.error || 'Authentication failed. Please verify credentials.');
-        this.loading.set(false);
-      }
+    return new Observable(observer => {
+      this.http.post<{ token: string; username: string; tenantId: string; organizationName?: string }>(
+        this.authUrl,
+        { username, password }
+      ).subscribe({
+        next: (res) => {
+          const resolvedTenant = res.tenantId || tenant || 'tenant_1';
+          const orgName = res.organizationName || 'My Organization';
+          localStorage.setItem('token', res.token);
+          localStorage.setItem('tenantId', resolvedTenant);
+          localStorage.setItem('organizationName', orgName);
+          this.token.set(res.token);
+          this.tenantId.set(resolvedTenant);
+          this.organizationName.set(orgName);
+          this.loading.set(false);
+          // Reload workspaces for the authenticated customer tenant
+          const tenantWorkspaces = this.getInitialWorkspaces();
+          this.dashboards.set(tenantWorkspaces);
+          this.restoreActiveWorkspace();
+          this.loadDashboards();
+          observer.next(res);
+          observer.complete();
+        },
+        error: (err) => {
+          console.error('Login failed:', err);
+          this.error.set(err.error?.error || 'Authentication failed. Please verify credentials.');
+          this.loading.set(false);
+          observer.error(err);
+        }
+      });
     });
   }
 
@@ -428,6 +465,7 @@ export class DashboardService {
     }
 
     this.http.get<DashboardConfig[]>(this.dashboardsUrl, { headers: this.getHeaders() })
+      .pipe(retry({ count: 3, delay: 1500 }))
       .subscribe({
         next: (backendDashboards) => {
           if (backendDashboards && backendDashboards.length > 0) {
@@ -509,17 +547,8 @@ export class DashboardService {
           subscriber.complete();
         },
         error: (err) => {
-          console.warn('Backend save failed; saving to localStorage to ensure zero data loss:', err);
-          const fallbackDb: DashboardConfig = {
-            id: id || Date.now(),
-            name,
-            layoutConfig: layout,
-            tenantId: this.tenantId(),
-            updatedAt: new Date().toISOString()
-          };
-          this.updateDashboardInStateAndStorage(fallbackDb);
-          subscriber.next(fallbackDb);
-          subscriber.complete();
+          console.error('Failed to save workspace to backend database:', err);
+          subscriber.error(err);
         }
       });
     });
@@ -527,7 +556,7 @@ export class DashboardService {
 
   private updateDashboardInStateAndStorage(saved: DashboardConfig) {
     const list = [...this.dashboards()];
-    const index = list.findIndex(d => (saved.id && d.id === saved.id) || d.name === saved.name);
+    const index = list.findIndex(d => (saved.id && d.id === saved.id) || (!d.id && d.name === saved.name));
     if (index >= 0) {
       list[index] = saved;
     } else {

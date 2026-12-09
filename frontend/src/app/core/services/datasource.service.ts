@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { Observable, retry, tap } from 'rxjs';
 
 export type EngineType =
   | 'POSTGRESQL'
@@ -85,11 +85,20 @@ export class DatasourceService {
   private getHeaders(): HttpHeaders {
     const token = localStorage.getItem('token');
     const tenantId = localStorage.getItem('tenantId') || 'tenant_1';
-    return new HttpHeaders({
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
       'X-Tenant-ID': tenantId
-    });
+    };
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return new HttpHeaders(headers);
+  }
+
+  reset(): void {
+    this.dataSources.set([]);
+    this.activeDataSource.set(null);
+    this.discoveredTables.set([]);
   }
 
   fetchEngines(): Observable<EngineDescriptor[]> {
@@ -101,13 +110,21 @@ export class DatasourceService {
   fetchDataSources(): Observable<DataSourceConfig[]> {
     this.isLoading.set(true);
     return this.http.get<DataSourceConfig[]>(this.baseUrl, { headers: this.getHeaders() }).pipe(
+      retry({ count: 3, delay: 1500 }),
       tap({
         next: (res) => {
           this.dataSources.set(res);
           this.isLoading.set(false);
-          if (res.length > 0 && !this.activeDataSource()) {
+          const currentActive = this.activeDataSource();
+          const stillExists = currentActive ? res.find(d => d.id === currentActive.id) : undefined;
+          if (stillExists) {
+            this.activeDataSource.set(stillExists);
+          } else if (res.length > 0) {
             this.activeDataSource.set(res[0]);
-            this.fetchTables(res[0].id!).subscribe();
+            this.fetchTables(res[0].id!).subscribe({ error: () => {} });
+          } else {
+            this.activeDataSource.set(null);
+            this.discoveredTables.set([]);
           }
         },
         error: () => this.isLoading.set(false)

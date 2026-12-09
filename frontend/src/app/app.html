@@ -654,8 +654,15 @@
                   <button (click)="setWidgetHeight(selId, 600)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">Hero (600px)</button>
                 </div>
 
-                <!-- Right: Remove / Deselect -->
+                <!-- Right: Customize / Remove / Deselect -->
                 <div class="flex items-center gap-1.5">
+                  @for (c of dashboardService.activePage()?.page?.components || []; track c.id) {
+                    @if (c.id === selId) {
+                      <button (click)="openWidgetCustomizer(c, 'canvas')" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-1">
+                        <span>🎛️</span><span>Customize Chart / Table</span>
+                      </button>
+                    }
+                  }
                   <button (click)="removeComponent(selId)" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-bold transition-colors">
                     Remove
                   </button>
@@ -738,6 +745,11 @@
 
                         <div class="h-3 w-px bg-white/10"></div>
 
+                        <!-- Customize Chart / Table -->
+                        <button (click)="openWidgetCustomizer(comp, 'canvas')" class="px-1.5 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white text-[10px] font-bold transition-colors" title="Customize Chart, Table, Axes & Colors">
+                          🎛️
+                        </button>
+
                         <!-- Duplicate -->
                         <button (click)="duplicateComponent(comp)" class="p-1 text-slate-400 hover:text-cyan-400" title="Duplicate Widget">
                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3 h-3">
@@ -760,11 +772,11 @@
                     } @else if (comp.type === 'link-analysis' || comp.type === 'network') {
                       <a2ui-link-analysis [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
                     } @else if (comp.type === 'chart') {
-                      <a2ui-chart [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
+                      <a2ui-chart [id]="comp.id" [props]="comp.props" [events]="comp.events || []" [showCustomizeButton]="true" (customizeRequested)="openWidgetCustomizer(comp, 'canvas')" />
                     } @else if (comp.type === 'kpi') {
                       <a2ui-kpi [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
                     } @else if (comp.type === 'table') {
-                      <a2ui-table [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
+                      <a2ui-table [id]="comp.id" [props]="comp.props" [events]="comp.events || []" [showCustomizeButton]="true" (customizeRequested)="openWidgetCustomizer(comp, 'canvas')" />
                     } @else if (comp.type === 'map') {
                       <a2ui-map [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
                     }
@@ -920,7 +932,8 @@
             (uploadCsv)="onCsvUpload($event)"
             (previewCustomDataset)="previewDataset($event)"
             (closeCustomDatasetPreview)="closePreview()"
-            (deleteCustomDataset)="deleteDataset($event.ds, $event.event)" />
+            (deleteCustomDataset)="deleteDataset($event.ds, $event.event)"
+            (pinWidget)="pinCustomWidgetFromDataHub($event)" />
         }
 
         <!-- ========================================== -->
@@ -1066,8 +1079,24 @@
                 </div>
 
                 <!-- Footer Action Bar -->
-                <div class="flex items-center justify-between mt-4">
-                  <span class="text-[10px] text-slate-400">Strict multi-tenant security · Press <kbd class="px-1 py-0.5 rounded bg-slate-800 text-white font-mono">Ctrl+Enter</kbd> to run</span>
+                <div class="flex flex-wrap items-center justify-between gap-3 mt-4">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Desired Output:</span>
+                    <select [value]="desiredVisualization()"
+                            (change)="desiredVisualization.set($any($event.target).value)"
+                            class="rounded-xl border border-indigo-500/30 bg-slate-950/90 px-3 py-1.5 text-xs text-cyan-200 font-semibold focus:border-indigo-500 focus:outline-none">
+                      <option value="auto">✨ Auto (AI Best Match)</option>
+                      <option value="table">📋 Data Table</option>
+                      <option value="kpi">🔢 KPI Card</option>
+                      <option value="map">🗺️ Geo Map</option>
+                      <option value="google-map">📍 Google Maps</option>
+                      <option value="link-analysis">🕸️ Link Analysis</option>
+                      @for (opt of chartTypeOptions; track opt.id) {
+                        <option [value]="opt.id">{{ opt.icon }} {{ opt.label }}</option>
+                      }
+                    </select>
+                    <span class="text-[10px] text-slate-500 hidden sm:inline">· Press <kbd class="px-1 py-0.5 rounded bg-slate-800 text-white font-mono">Ctrl+Enter</kbd> to run</span>
+                  </div>
                   <button (click)="onSubmitQuery()" [disabled]="dashboardService.loading()"
                           class="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-lg flex items-center gap-2 transition-all">
                     @if (dashboardService.loading()) {
@@ -1092,7 +1121,7 @@
                 </div>
 
                 <textarea [(ngModel)]="queryText" (keydown.enter)="$event.preventDefault(); onSubmitQuery()"
-                          placeholder="Ask anything in plain English (e.g. 'Show revenue trend for last 30 days', 'What is the network SLA availability?', 'Display google map base stations')..."
+                          placeholder="Ask anything in plain English (e.g. 'Show revenue by region as bar chart', 'Show revenue trend as area chart', 'Show top 10 subscribers in a table')..."
                           rows="3"
                           class="w-full rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none leading-relaxed"></textarea>
                 
@@ -1114,7 +1143,7 @@
                   </div>
                 </div>
 
-                <div class="flex items-center justify-between mt-3">
+                <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
                   <!-- Preset Suggestions -->
                   <div class="flex flex-wrap gap-1.5">
                     @for (s of suggestions.slice(0, 4); track s) {
@@ -1123,15 +1152,30 @@
                       </button>
                     }
                   </div>
-                  <button (click)="onSubmitQuery()" [disabled]="dashboardService.loading()"
-                          class="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-lg flex items-center gap-2">
-                    @if (dashboardService.loading()) {
-                      <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
-                      <span>Analyzing...</span>
-                    } @else {
-                      <span>Run AI Pipeline</span>
-                    }
-                  </button>
+                  <div class="flex items-center gap-2">
+                    <select [value]="desiredVisualization()"
+                            (change)="desiredVisualization.set($any($event.target).value)"
+                            class="rounded-xl border border-indigo-500/30 bg-slate-950/90 px-2.5 py-1.5 text-xs text-cyan-200 font-semibold focus:border-indigo-500 focus:outline-none">
+                      <option value="auto">✨ Auto Visual</option>
+                      <option value="table">📋 Data Table</option>
+                      <option value="kpi">🔢 KPI Card</option>
+                      <option value="map">🗺️ Geo Map</option>
+                      <option value="google-map">📍 Google Maps</option>
+                      <option value="link-analysis">🕸️ Link Analysis</option>
+                      @for (opt of chartTypeOptions; track opt.id) {
+                        <option [value]="opt.id">{{ opt.icon }} {{ opt.label }}</option>
+                      }
+                    </select>
+                    <button (click)="onSubmitQuery()" [disabled]="dashboardService.loading()"
+                            class="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-lg flex items-center gap-2">
+                      @if (dashboardService.loading()) {
+                        <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
+                        <span>Analyzing...</span>
+                      } @else {
+                        <span>Run AI Pipeline</span>
+                      }
+                    </button>
+                  </div>
                 </div>
               </div>
             }
@@ -1149,7 +1193,7 @@
               <!-- Quick query chips -->
               <div class="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-1">
                 @for (preset of telecomPresets; track preset.name) {
-                  <button (click)="runQuery(preset.query)"
+                  <button (click)="runPreset(preset)"
                           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-950/60 hover:bg-indigo-600/30 hover:border-indigo-500/40 text-left transition-all group">
                     <span class="text-sm">{{ preset.icon }}</span>
                     <div>
@@ -1162,7 +1206,7 @@
             </div>
 
             <!-- Execution Telemetry Metadata -->
-            @if (dashboardService.activePage()?.metadata; as meta) {
+            @if (lastQueryResponse()?.metadata; as meta) {
               <div class="flex items-center gap-4 rounded-xl border border-white/5 bg-slate-900/40 p-3 text-xs">
                 <div class="flex items-center gap-1.5 text-slate-400">
                   <span class="h-2 w-2 rounded-full bg-indigo-500"></span>
@@ -1193,7 +1237,7 @@
             }
 
             <!-- Render Result of AI Query with Save Chart to Dashboard Action Toolbar -->
-            @if (dashboardService.activePage()?.page?.components; as comps) {
+            @if (lastQueryResponse()?.page?.components; as comps) {
               <div class="space-y-4">
                 <div class="flex items-center justify-between">
                   <h4 class="text-sm font-bold text-white flex items-center gap-2">
@@ -1212,15 +1256,68 @@
 
                 @for (c of comps; track c.id) {
                   <div class="rounded-2xl border border-white/10 bg-slate-900/40 p-4 shadow-xl backdrop-blur-md relative">
-                    
-                    <!-- Chart Save & Pin Ribbon -->
-                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/5">
-                      <span class="text-xs font-bold text-slate-300">{{ c.props?.title || 'Generated Chart' }}</span>
-                      <div class="flex items-center gap-2 text-xs">
-                        <button (click)="openSaveChartModal(c)" class="px-3 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white font-bold border border-indigo-500/40 flex items-center gap-1 transition-all">
+
+                    <!-- Chart / Table Switcher, Customizer & Save Ribbon -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-bold text-slate-300 mr-2">{{ c.props?.title || 'Generated Visual' }}</span>
+                        <!-- Instant Switcher Pills -->
+                        <div class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-white/10 text-[10px]">
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'bar', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'bar'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'bar'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">📊 Bar</button>
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'line', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'line'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'line'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">📈 Line</button>
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'area', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'area'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'area'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">🌊 Area</button>
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'pie', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'pie'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'pie'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">🥧 Pie</button>
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'donut', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'donut'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'donut'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">🍩 Donut</button>
+                          <button (click)="quickSwitchComponentType(c, 'chart', 'horizontal_bar', 'copilot')"
+                                  [class.bg-indigo-600]="c.type === 'chart' && c.props?.chartType === 'horizontal_bar'"
+                                  [class.text-white]="c.type === 'chart' && c.props?.chartType === 'horizontal_bar'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">🏆 H-Bar</button>
+                          <button (click)="quickSwitchComponentType(c, 'table', undefined, 'copilot')"
+                                  [class.bg-cyan-600]="c.type === 'table'"
+                                  [class.text-white]="c.type === 'table'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">📋 Table</button>
+                          <button (click)="quickSwitchComponentType(c, 'kpi', undefined, 'copilot')"
+                                  [class.bg-emerald-600]="c.type === 'kpi'"
+                                  [class.text-white]="c.type === 'kpi'"
+                                  class="px-2 py-0.5 rounded-lg text-slate-400 hover:text-white font-bold transition-colors">🔢 KPI</button>
+                          <select [value]="c.type === 'chart' ? (c.props?.chartType || 'bar') : ''"
+                                  (change)="$any($event.target).value && quickSwitchComponentType(c, 'chart', $any($event.target).value, 'copilot')"
+                                  class="bg-slate-900 border border-white/10 rounded-lg px-1.5 py-0.5 text-[10px] text-cyan-300 font-semibold focus:outline-none">
+                            <option value="">More Charts ▾</option>
+                            @for (opt of chartTypeOptions; track opt.id) {
+                              <option [value]="opt.id">{{ opt.icon }} {{ opt.label }}</option>
+                            }
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                        <button (click)="openWidgetCustomizer(c, 'copilot')" class="px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600 text-purple-200 hover:text-white font-bold border border-purple-500/40 flex items-center gap-1 transition-all">
+                          <span>🎛️</span><span>Customize</span>
+                        </button>
+                        <button (click)="addCompanionView(c)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-white/10 flex items-center gap-1 transition-all"
+                                [title]="c.type === 'table' ? 'Also render a Chart below' : 'Also render a Data Table below'">
+                          <span>+</span><span>{{ c.type === 'table' ? 'Add Chart View' : 'Add Table View' }}</span>
+                        </button>
+                        <button (click)="openSaveChartModal(c)" class="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white font-bold border border-indigo-500/40 flex items-center gap-1 transition-all">
                           <span>💾</span><span>Save to Dashboard...</span>
                         </button>
-                        <button (click)="saveAsStandaloneKpi(c)" class="px-3 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold border border-cyan-500/40 flex items-center gap-1 transition-all">
+                        <button (click)="saveAsStandaloneKpi(c)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold border border-cyan-500/40 flex items-center gap-1 transition-all">
                           <span>⭐</span><span>Save as KPI</span>
                         </button>
                       </div>
@@ -1231,11 +1328,13 @@
                     } @else if (c.type === 'link-analysis' || c.type === 'network') {
                       <a2ui-link-analysis [id]="c.id" [props]="c.props" [events]="c.events || []" />
                     } @else if (c.type === 'chart') {
-                      <a2ui-chart [id]="c.id" [props]="c.props" [events]="c.events || []" />
+                      <a2ui-chart [id]="c.id" [props]="c.props" [events]="c.events || []" [showCustomizeButton]="true" (customizeRequested)="openWidgetCustomizer(c, 'copilot')" />
                     } @else if (c.type === 'kpi') {
                       <a2ui-kpi [id]="c.id" [props]="c.props" [events]="c.events || []" />
                     } @else if (c.type === 'table') {
-                      <a2ui-table [id]="c.id" [props]="c.props" [events]="c.events || []" />
+                      <a2ui-table [id]="c.id" [props]="c.props" [events]="c.events || []" [showCustomizeButton]="true" (customizeRequested)="openWidgetCustomizer(c, 'copilot')" />
+                    } @else if (c.type === 'map') {
+                      <a2ui-map [id]="c.id" [props]="c.props" [events]="c.events || []" />
                     }
                   </div>
                 }
@@ -1785,7 +1884,7 @@
 
             <div>
               <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Target Workspace / Dashboard</label>
-              <select [value]="chartTargetDashboardId()" (change)="chartTargetDashboardId.set($any($event.target).value)"
+              <select [value]="chartTargetDashboardId()" (change)="setChartTargetDashboardId($any($event.target).value)"
                       class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
                 <option value="active">Active Canvas View</option>
                 @for (d of dashboardService.dashboards(); track d.id) {
@@ -1956,7 +2055,7 @@
 
                 <div>
                   <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Database Engine</label>
-                  <select [value]="dbFormType()" (change)="dbFormType.set($any($event.target).value)"
+                  <select [value]="dbFormType()" (change)="onDbFormEngineChange($any($event.target).value)"
                           class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
                     <option value="POSTGRESQL">PostgreSQL</option>
                     <option value="MYSQL">MySQL / MariaDB</option>
@@ -2136,6 +2235,17 @@
 
         </div>
       </div>
+    }
+
+    <!-- 7. WIDGET CUSTOMIZER (CHART / TABLE / KPI / MAP) -->
+    @if (customizingComponent(); as ctx) {
+      <app-widget-customizer
+        [component]="ctx.comp"
+        [allowPinToCanvas]="ctx.source === 'copilot'"
+        [isCanvasWidget]="ctx.source === 'canvas'"
+        (apply)="applyWidgetCustomization($event)"
+        (pinToCanvas)="pinCustomizedWidgetToCanvas($event)"
+        (close)="closeWidgetCustomizer()" />
     }
 
     <!-- 5. TOAST NOTIFICATION -->

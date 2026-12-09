@@ -21,6 +21,11 @@ import {
 } from '../../../core/services/datahub.service';
 import { QueryService, SavedQuery } from '../../../core/services/query.service';
 import { CustomDataset } from '../../../core/services/dataset.service';
+import { A2UIComponent } from '../../../core/models/a2ui.model';
+import { ChartComponent } from '../a2ui-chart/chart.component';
+import { TableComponent } from '../a2ui-table/table.component';
+import { KpiComponent } from '../a2ui-kpi/kpi.component';
+import { WidgetCustomizerComponent, CHART_TYPE_OPTIONS } from '../widget-customizer/widget-customizer.component';
 
 export interface QueryTab {
   id: string;
@@ -47,7 +52,7 @@ export interface ExplorerSuggestion {
 @Component({
   selector: 'app-datahub-explorer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ChartComponent, TableComponent, KpiComponent, WidgetCustomizerComponent],
   templateUrl: './datahub-explorer.component.html',
   styleUrl: './datahub-explorer.component.css'
 })
@@ -69,6 +74,7 @@ export class DataHubExplorerComponent implements OnInit {
   previewCustomDataset = output<CustomDataset>();
   closeCustomDatasetPreview = output<void>();
   deleteCustomDataset = output<{ ds: CustomDataset; event: MouseEvent }>();
+  pinWidget = output<A2UIComponent>();
 
   @ViewChild('editorTextarea') editorTextareaRef?: ElementRef<HTMLTextAreaElement>;
   @ViewChild('editorHighlight') editorHighlightRef?: ElementRef<HTMLPreElement>;
@@ -137,6 +143,12 @@ export class DataHubExplorerComponent implements OnInit {
   selectedRowIndices = signal<Set<number>>(new Set());
   exportMenuOpen = signal<boolean>(false);
   exportScope = signal<'PAGE' | 'ALL' | 'SELECTED'>('PAGE');
+
+  // Results Visualization & Customization State
+  resultsViewMode = signal<'table' | 'chart' | 'kpi'>('table');
+  readonly chartTypeOptions = CHART_TYPE_OPTIONS;
+  visualOverrides = signal<Record<string, any>>({});
+  customizerTarget = signal<A2UIComponent | null>(null);
 
   // Resizing Column State
   private resizingCol: string | null = null;
@@ -992,6 +1004,101 @@ export class DataHubExplorerComponent implements OnInit {
           this.emitToast('error', err.error?.error || `Failed to export ${format}`);
         }
       });
+  }
+
+  // ==========================================
+  // RESULTS CHART / TABLE VISUALIZATION & CUSTOMIZER
+  // ==========================================
+  activeResultColumns = computed<string[]>(() => {
+    const res = this.activeTab()?.result;
+    if (!res) return [];
+    if (res.columns && res.columns.length > 0) return res.columns.filter(c => c !== 'tenant_id');
+    if (res.rows && res.rows.length > 0) return Object.keys(res.rows[0]).filter(c => c !== 'tenant_id');
+    return [];
+  });
+
+  activeResultNumericColumns = computed<string[]>(() => {
+    const res = this.activeTab()?.result;
+    if (!res || !res.rows || res.rows.length === 0) return [];
+    const first = res.rows[0];
+    return this.activeResultColumns().filter(c => typeof first[c] === 'number');
+  });
+
+  activeVisualComponent = computed<A2UIComponent | null>(() => {
+    const tab = this.activeTab();
+    const res = tab?.result;
+    if (!res) return null;
+    const cols = this.activeResultColumns();
+    const nums = this.activeResultNumericColumns();
+    const cats = cols.filter(c => !nums.includes(c) && c !== 'id');
+    const defaultX = cats[0] || cols[0] || '';
+    const defaultY = nums[0] || cols.find(c => c !== defaultX) || cols[0] || '';
+    const overrides = this.visualOverrides();
+    const mode = this.resultsViewMode();
+
+    return {
+      id: `datahub_${tab.id}_${mode}`,
+      type: mode,
+      props: {
+        title: tab.title || 'DataHub Query Result',
+        chartType: 'bar',
+        xAxis: defaultX,
+        yAxis: defaultY,
+        labelKey: defaultX,
+        valueKey: defaultY,
+        columns: cols,
+        allColumns: cols,
+        numericColumns: nums,
+        categoricalColumns: cats,
+        data: res.rows || [],
+        widgetHeight: 340,
+        colSpan: 6,
+        ...overrides
+      }
+    };
+  });
+
+  setResultsViewMode(mode: 'table' | 'chart' | 'kpi'): void {
+    this.resultsViewMode.set(mode);
+  }
+
+  setDataHubChartType(chartType: string): void {
+    this.resultsViewMode.set('chart');
+    this.visualOverrides.update(o => ({ ...o, chartType }));
+  }
+
+  setDataHubAxis(axis: 'x' | 'y', col: string): void {
+    this.visualOverrides.update(o => axis === 'x'
+      ? { ...o, xAxis: col, labelKey: col }
+      : { ...o, yAxis: col, valueKey: col }
+    );
+  }
+
+  openDataHubCustomizer(modeOverride?: 'table' | 'chart' | 'kpi'): void {
+    if (modeOverride) {
+      this.resultsViewMode.set(modeOverride);
+    }
+    const comp = this.activeVisualComponent();
+    if (!comp) return;
+    this.customizerTarget.set(comp);
+  }
+
+  applyDataHubCustomization(updated: A2UIComponent): void {
+    const nextMode = (updated.type === 'table' || updated.type === 'kpi' || updated.type === 'chart') ? updated.type : 'chart';
+    this.resultsViewMode.set(nextMode);
+    const { data, ...restProps } = updated.props || {};
+    this.visualOverrides.set(restProps);
+    this.customizerTarget.set(null);
+    this.emitToast('success', 'Visualization customized!');
+  }
+
+  pinDataHubWidgetToCanvas(comp?: A2UIComponent): void {
+    const target = comp || this.activeVisualComponent();
+    if (!target) return;
+    const cloned: A2UIComponent = JSON.parse(JSON.stringify(target));
+    cloned.id = `datahub_pin_${Date.now()}`;
+    this.pinWidget.emit(cloned);
+    this.customizerTarget.set(null);
   }
 
   // ==========================================

@@ -241,11 +241,14 @@ export class DataHubService {
   private getHeaders(): HttpHeaders {
     const token = localStorage.getItem('token');
     const tenantId = localStorage.getItem('tenantId') || 'tenant_1';
-    return new HttpHeaders({
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
       'X-Tenant-ID': tenantId
-    });
+    };
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return new HttpHeaders(headers);
   }
 
   getDialect(dbType?: string): EngineDialect {

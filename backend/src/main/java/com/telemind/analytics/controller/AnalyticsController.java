@@ -80,8 +80,11 @@ public class AnalyticsController {
             List<Map<String, Object>> data = queryExecutorService.executeQuery(sql);
             log.info("Query returned {} rows", data.size());
 
-            // 3. Make Visualization Decision
-            VisualizationDecision decision = visualizationService.decideVisualization(question, data);
+            // 3. Make Visualization Decision (respecting explicit user chart/table preference if provided)
+            String desiredViz = (request.preferredVisualization() != null && !request.preferredVisualization().isBlank())
+                    ? request.preferredVisualization()
+                    : request.chartType();
+            VisualizationDecision decision = visualizationService.decideVisualization(question, data, desiredViz);
             log.info("Visualization decision: Type={}, Title={}", decision.componentType(), decision.title());
 
             long endTime = System.currentTimeMillis();
@@ -146,5 +149,5 @@ public class AnalyticsController {
         return ResponseEntity.ok(Map.of("message", "No cache active"));
     }
 
-    public record QueryRequest(String query, String question) {}
+    public record QueryRequest(String query, String question, String preferredVisualization, String chartType) {}
 }

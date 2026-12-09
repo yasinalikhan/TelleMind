@@ -18,7 +18,9 @@ import { MapComponent } from './shared/components/a2ui-map/map.component';
 import { SemanticService, MetricDefinition } from './core/services/semantic.service';
 import { AutonomousService, TelcoAnomaly, TelcoActionOption, ActionExecutionRecord } from './core/services/autonomous.service';
 import { DatasourceService, DataSourceConfig, DiscoveredTable, DbTestResult, EngineType } from './core/services/datasource.service';
+import { ENGINE_DIALECTS } from './core/services/datahub.service';
 import { DataHubExplorerComponent } from './shared/components/datahub-explorer/datahub-explorer.component';
+import { WidgetCustomizerComponent, CHART_TYPE_OPTIONS } from './shared/components/widget-customizer/widget-customizer.component';
 
 export type StudioTab = 'canvas' | 'visual_gallery' | 'google_maps' | 'link_analysis' | 'data_hub' | 'ai_copilot' | 'semantic_store' | 'autonomous_rca';
 
@@ -40,7 +42,8 @@ export interface SqlSuggestion {
     TableComponent,
     KpiComponent,
     MapComponent,
-    DataHubExplorerComponent
+    DataHubExplorerComponent,
+    WidgetCustomizerComponent
   ],
   templateUrl: './app.html',
   styleUrl: './app.css'
@@ -123,8 +126,13 @@ export class App implements OnInit {
   // Natural Language & AI Signals
   queryText = signal('');
   sqlEditorValue = signal<string>('SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC;');
+  desiredVisualization = signal<string>('auto');
   showSql = signal(false);
   lastQueryResponse = signal<A2UIResponse | null>(null);
+  readonly chartTypeOptions = CHART_TYPE_OPTIONS;
+
+  // Interactive Widget Customizer Modal State (Chart & Table customization)
+  customizingComponent = signal<{ comp: A2UIComponent; source: 'canvas' | 'copilot' } | null>(null);
 
   // SQL Keyword Autocomplete Signals
   showAutocomplete = signal<boolean>(false);
@@ -207,29 +215,29 @@ export class App implements OnInit {
 
   // 20+ Telecom Data Queries & Prompts Catalog
   readonly telecomPresets = [
-    { icon: '📈', name: 'Revenue Trend (Line)', query: 'SELECT date, SUM(amount) AS amount FROM revenue GROUP BY date ORDER BY date', type: 'SQL', desc: 'Daily revenue trajectory' },
-    { icon: '📊', name: 'Regional Comparison (Bar)', query: 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC', type: 'SQL', desc: 'Provincial revenue ranking' },
-    { icon: '🏆', name: 'Top Subscribers (Leaderboard)', query: 'SELECT msisdn, region, recharge_amount FROM subscriber ORDER BY recharge_amount DESC LIMIT 10', type: 'SQL', desc: 'VIP highest recharge accounts' },
-    { icon: '📶', name: 'Traffic Mix (Stacked Bar)', query: 'SELECT region, SUM(data_mb) AS data_mb, SUM(voice_minutes) AS voice_minutes FROM usage GROUP BY region ORDER BY data_mb DESC', type: 'SQL', desc: 'Data vs Voice mix by region' },
-    { icon: '🥧', name: 'Tariff Plan Share (Pie)', query: 'SELECT plan, COUNT(*) AS count FROM subscriber GROUP BY plan ORDER BY count DESC', type: 'SQL', desc: 'Market share breakdown' },
-    { icon: '🍩', name: 'Subscription Composition (Donut)', query: 'Show subscriber plan share donut', type: 'NLP', desc: 'Donut chart with total aggregate' },
-    { icon: '🌊', name: 'Throughput Growth (Area)', query: 'SELECT date, SUM(amount) AS amount FROM revenue GROUP BY date ORDER BY date', type: 'SQL', desc: 'Cumulative throughput curve' },
-    { icon: '📉', name: '4G vs 5G Trajectory (Stacked Area)', query: 'Show 4G vs 5G traffic trajectory stacked area', type: 'NLP', desc: 'Multi-technology volume curve' },
-    { icon: '⁖', name: 'Recharge vs Usage (Scatter)', query: 'SELECT msisdn, recharge_amount FROM subscriber ORDER BY recharge_amount DESC LIMIT 20', type: 'SQL', desc: 'Correlation between recharge and consumption' },
-    { icon: '🫧', name: '3D Node Analysis (Bubble)', query: 'Show 3D node bubble analysis', type: 'NLP', desc: '3-metric bubble chart' },
-    { icon: '🔥', name: 'Tower Traffic (Heatmap)', query: 'SELECT region, tower, SUM(data_mb) AS data_mb FROM usage GROUP BY region, tower ORDER BY data_mb DESC', type: 'SQL', desc: 'Cell tower congestion matrix' },
-    { icon: '⏱', name: 'Core SLA Health (Gauge)', query: 'SELECT metric_value AS value FROM telecom_kpis WHERE category = \'SLA\' LIMIT 1', type: 'SQL', desc: 'Radial SLA speedometer' },
-    { icon: '🎯', name: 'Target SLA Benchmark (Bullet)', query: 'SELECT kpi_name, metric_value, target_value FROM telecom_kpis ORDER BY kpi_name', type: 'SQL', desc: 'Qualitative performance bands' },
-    { icon: '🕯', name: 'Bandwidth Volatility (Candlestick)', query: 'Show bandwidth volatility candlestick', type: 'NLP', desc: 'Peak network volatility (OHLC)' },
-    { icon: '🌹', name: 'Tower Directional Load (Polar)', query: 'Show tower directional polar load', type: 'NLP', desc: 'Rose polar load distribution' },
-    { icon: '🔀', name: 'Traffic Routing (Sankey)', query: 'Show network traffic routing sankey flow', type: 'NLP', desc: 'Multi-hop network transition flow' },
-    { icon: '⚡', name: 'Revenue Velocity (Sparkline)', query: 'Show weekly revenue velocity scorecard sparkline', type: 'NLP', desc: 'Trendline KPI scorecard' },
-    { icon: '🕸', name: 'Capability Profile (Radar)', query: 'Show network operational capability radar', type: 'NLP', desc: 'Spider evaluation across SLA & Coverage' },
-    { icon: '🗂', name: 'Market Share (Treemap)', query: 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC', type: 'SQL', desc: 'Nested rectangular market share' },
-    { icon: '⏳', name: 'Customer Funnel (Funnel)', query: 'SELECT status, COUNT(*) AS count FROM subscriber GROUP BY status ORDER BY count DESC', type: 'SQL', desc: 'Acquisition to retention pipeline' },
-    { icon: '🪜', name: 'Revenue Walk (Waterfall)', query: 'SELECT category, SUM(amount) AS amount FROM revenue GROUP BY category ORDER BY amount DESC', type: 'SQL', desc: 'Financial variance bridge' },
-    { icon: '🗺️', name: 'Geospatial Base Stations (Google Maps)', query: 'Display google map base stations', type: 'NLP', desc: 'Interactive geographic map' },
-    { icon: '🕸️', name: 'Fraud & Network Graph (Link Analysis)', query: 'Show link analysis caller network', type: 'NLP', desc: 'Caller relationship and fraud rings' }
+    { icon: '📈', name: 'Revenue Trend (Line)', query: 'SELECT date, SUM(amount) AS amount FROM revenue GROUP BY date ORDER BY date', type: 'SQL', viz: 'line', desc: 'Daily revenue trajectory' },
+    { icon: '📊', name: 'Regional Comparison (Bar)', query: 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC', type: 'SQL', viz: 'bar', desc: 'Provincial revenue ranking' },
+    { icon: '🏆', name: 'Top Subscribers (Leaderboard)', query: 'SELECT msisdn, region, recharge_amount FROM subscriber ORDER BY recharge_amount DESC LIMIT 10', type: 'SQL', viz: 'horizontal_bar', desc: 'VIP highest recharge accounts' },
+    { icon: '📶', name: 'Traffic Mix (Stacked Bar)', query: 'SELECT region, SUM(data_mb) AS data_mb, SUM(voice_minutes) AS voice_minutes FROM usage GROUP BY region ORDER BY data_mb DESC', type: 'SQL', viz: 'stacked_bar', desc: 'Data vs Voice mix by region' },
+    { icon: '🥧', name: 'Tariff Plan Share (Pie)', query: 'SELECT plan, COUNT(*) AS count FROM subscriber GROUP BY plan ORDER BY count DESC', type: 'SQL', viz: 'pie', desc: 'Market share breakdown' },
+    { icon: '🍩', name: 'Subscription Composition (Donut)', query: 'Show subscriber plan share donut', type: 'NLP', viz: 'donut', desc: 'Donut chart with total aggregate' },
+    { icon: '🌊', name: 'Throughput Growth (Area)', query: 'SELECT date, SUM(amount) AS amount FROM revenue GROUP BY date ORDER BY date', type: 'SQL', viz: 'area', desc: 'Cumulative throughput curve' },
+    { icon: '📉', name: '4G vs 5G Trajectory (Stacked Area)', query: 'Show 4G vs 5G traffic trajectory stacked area', type: 'NLP', viz: 'stacked_area', desc: 'Multi-technology volume curve' },
+    { icon: '⁖', name: 'Recharge vs Usage (Scatter)', query: 'SELECT msisdn, recharge_amount FROM subscriber ORDER BY recharge_amount DESC LIMIT 20', type: 'SQL', viz: 'scatter', desc: 'Correlation between recharge and consumption' },
+    { icon: '🫧', name: '3D Node Analysis (Bubble)', query: 'Show 3D node bubble analysis', type: 'NLP', viz: 'bubble', desc: '3-metric bubble chart' },
+    { icon: '🔥', name: 'Tower Traffic (Heatmap)', query: 'SELECT region, tower, SUM(data_mb) AS data_mb FROM usage GROUP BY region, tower ORDER BY data_mb DESC', type: 'SQL', viz: 'heatmap', desc: 'Cell tower congestion matrix' },
+    { icon: '⏱', name: 'Core SLA Health (Gauge)', query: 'SELECT metric_value AS value FROM telecom_kpis WHERE category = \'SLA\' LIMIT 1', type: 'SQL', viz: 'gauge', desc: 'Radial SLA speedometer' },
+    { icon: '🎯', name: 'Target SLA Benchmark (Bullet)', query: 'SELECT kpi_name, metric_value, target_value FROM telecom_kpis ORDER BY kpi_name', type: 'SQL', viz: 'bullet', desc: 'Qualitative performance bands' },
+    { icon: '🕯', name: 'Bandwidth Volatility (Candlestick)', query: 'Show bandwidth volatility candlestick', type: 'NLP', viz: 'candlestick', desc: 'Peak network volatility (OHLC)' },
+    { icon: '🌹', name: 'Tower Directional Load (Polar)', query: 'Show tower directional polar load', type: 'NLP', viz: 'polar', desc: 'Rose polar load distribution' },
+    { icon: '🔀', name: 'Traffic Routing (Sankey)', query: 'Show network traffic routing sankey flow', type: 'NLP', viz: 'sankey', desc: 'Multi-hop network transition flow' },
+    { icon: '⚡', name: 'Revenue Velocity (Sparkline)', query: 'Show weekly revenue velocity scorecard sparkline', type: 'NLP', viz: 'sparkline', desc: 'Trendline KPI scorecard' },
+    { icon: '🕸', name: 'Capability Profile (Radar)', query: 'Show network operational capability radar', type: 'NLP', viz: 'radar', desc: 'Spider evaluation across SLA & Coverage' },
+    { icon: '🗂', name: 'Market Share (Treemap)', query: 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC', type: 'SQL', viz: 'treemap', desc: 'Nested rectangular market share' },
+    { icon: '⏳', name: 'Customer Funnel (Funnel)', query: 'SELECT status, COUNT(*) AS count FROM subscriber GROUP BY status ORDER BY count DESC', type: 'SQL', viz: 'funnel', desc: 'Acquisition to retention pipeline' },
+    { icon: '🪜', name: 'Revenue Walk (Waterfall)', query: 'SELECT category, SUM(amount) AS amount FROM revenue GROUP BY category ORDER BY amount DESC', type: 'SQL', viz: 'waterfall', desc: 'Financial variance bridge' },
+    { icon: '🗺️', name: 'Geospatial Base Stations (Google Maps)', query: 'Display google map base stations', type: 'NLP', viz: 'google-map', desc: 'Interactive geographic map' },
+    { icon: '🕸️', name: 'Fraud & Network Graph (Link Analysis)', query: 'Show link analysis caller network', type: 'NLP', viz: 'link-analysis', desc: 'Caller relationship and fraud rings' }
   ];
 
   @HostListener('window:keydown', ['$event'])
@@ -383,13 +391,16 @@ export class App implements OnInit {
   }
 
   onLogin(): void {
-    this.dashboardService.login(this.username().trim(), this.password());
-    setTimeout(() => {
-      if (this.dashboardService.token()) {
+    const user = this.username().trim();
+    this.dashboardService.login(user, this.password()).subscribe({
+      next: () => {
         this.loadCustomerEnvironment();
-        this.showToast('success', `Signed in as ${this.username()} (${this.dashboardService.organizationName()})`);
+        this.showToast('success', `Signed in as ${user} (${this.dashboardService.organizationName()})`);
+      },
+      error: (err) => {
+        this.showToast('error', err.error?.error || 'Authentication failed. Please verify credentials.');
       }
-    }, 600);
+    });
   }
 
   onRegister(): void {
@@ -431,6 +442,20 @@ export class App implements OnInit {
 
   closeDatabaseModal(): void {
     this.showDatabaseModal.set(false);
+  }
+
+  onDbFormEngineChange(engineRaw: string): void {
+    const engine = engineRaw as EngineType;
+    this.dbFormType.set(engine);
+    const dialect = ENGINE_DIALECTS[engine];
+    if (dialect?.defaultPort) {
+      this.dbFormPort.set(dialect.defaultPort);
+    }
+    if (engine === 'ELASTICSEARCH') {
+      this.dbFormDatabase.set('default');
+    } else if (engine === 'MONGODB' && this.dbFormDatabase() === 'telecom_dw') {
+      this.dbFormDatabase.set('admin');
+    }
   }
 
   testDbConnection(): void {
@@ -520,8 +545,10 @@ export class App implements OnInit {
 
   onLogout() {
     this.dashboardService.logout();
+    this.datasourceService.reset();
     this.datasets.set([]);
     this.activePreviewDataset.set(null);
+    this.lastQueryResponse.set(null);
   }
 
   // AI & Query Execution
@@ -540,9 +567,16 @@ export class App implements OnInit {
     this.showSql.update(v => !v);
   }
 
-  runQuery(text: string) {
+  runPreset(preset: { query: string; viz?: string }) {
+    if (preset.viz) {
+      this.desiredVisualization.set(preset.viz);
+    }
+    this.runQuery(preset.query, preset.viz);
+  }
+
+  runQuery(text: string, vizOverride?: string) {
     if (!text || !text.trim()) return;
-    const isSql = text.trim().toLowerCase().startsWith('select');
+    const isSql = text.trim().toLowerCase().startsWith('select') || text.trim().toLowerCase().startsWith('with');
     if (isSql) {
       this.sqlEditorValue.set(text);
       this.aiInputMode.set('sql');
@@ -551,16 +585,17 @@ export class App implements OnInit {
       this.aiInputMode.set('natural');
     }
 
+    const desiredViz = vizOverride ?? this.desiredVisualization();
+
     this.showSql.set(false);
     this.dashboardService.localFilters.set({});
     this.dashboardService.loading.set(true);
     this.dashboardService.error.set(null);
 
-    this.aiService.postQuery(text).subscribe({
+    this.aiService.postQuery(text, desiredViz).subscribe({
       next: (response) => {
         try {
           const validated = this.validator.validateResponse(response);
-          this.dashboardService.activePage.set(validated);
           this.lastQueryResponse.set(validated);
           this.dashboardService.loading.set(false);
         } catch (e: any) {
@@ -575,6 +610,166 @@ export class App implements OnInit {
         this.dashboardService.loading.set(false);
       }
     });
+  }
+
+  // ==========================================================
+  // INTERACTIVE CHART & TABLE SWITCHER & CUSTOMIZER
+  // ==========================================================
+  openWidgetCustomizer(comp: A2UIComponent, source: 'canvas' | 'copilot') {
+    this.customizingComponent.set({ comp, source });
+  }
+
+  closeWidgetCustomizer() {
+    this.customizingComponent.set(null);
+  }
+
+  applyWidgetCustomization(updated: A2UIComponent) {
+    const ctx = this.customizingComponent();
+    if (!ctx) return;
+
+    if (ctx.source === 'canvas') {
+      this.replaceComponentInActivePage(ctx.comp.id, updated, true);
+    } else {
+      const last = this.lastQueryResponse();
+      if (last) {
+        this.lastQueryResponse.set({
+          ...last,
+          page: {
+            ...last.page,
+            components: last.page.components.map(c => c.id === ctx.comp.id ? updated : c)
+          }
+        });
+      }
+    }
+    this.customizingComponent.set(null);
+    this.showToast('success', 'Customization applied!');
+  }
+
+  pinCustomizedWidgetToCanvas(updated: A2UIComponent) {
+    const cloned: A2UIComponent = {
+      ...JSON.parse(JSON.stringify(updated)),
+      id: `custom_widget_${Date.now()}`
+    };
+    this.appendComponentToWorkspace(cloned);
+    this.customizingComponent.set(null);
+    this.activeStudioTab.set('canvas');
+    this.showToast('success', `Pinned "${cloned.props?.title || 'Widget'}" to Canvas!`);
+  }
+
+  pinCustomWidgetFromDataHub(comp: A2UIComponent) {
+    this.appendComponentToWorkspace(comp);
+    this.activeStudioTab.set('canvas');
+    this.showToast('success', `Pinned "${comp.props?.title || 'DataHub Visual'}" to Canvas!`);
+  }
+
+  quickSwitchComponentType(
+    comp: A2UIComponent,
+    targetType: 'chart' | 'table' | 'kpi' | 'map',
+    chartType?: string,
+    source: 'canvas' | 'copilot' = 'copilot'
+  ) {
+    const nextProps: Record<string, any> = { ...(comp.props || {}) };
+    const data: any[] = Array.isArray(nextProps['data']) ? nextProps['data'] : [];
+    const allCols: string[] = Array.isArray(nextProps['allColumns']) && nextProps['allColumns'].length > 0
+      ? nextProps['allColumns']
+      : (data.length > 0 ? Object.keys(data[0]).filter(k => k !== 'tenant_id') : []);
+    const numCols = data.length > 0 ? allCols.filter(k => typeof data[0][k] === 'number') : [];
+    const catCols = allCols.filter(k => !numCols.includes(k) && k !== 'id');
+
+    const defaultX = nextProps['xAxis'] || nextProps['labelKey'] || catCols[0] || allCols[0] || '';
+    const defaultY = nextProps['yAxis'] || nextProps['valueKey'] || numCols[0] || allCols.find(c => c !== defaultX) || allCols[0] || '';
+
+    if (targetType === 'chart') {
+      nextProps['chartType'] = chartType || nextProps['chartType'] || 'bar';
+      if (!nextProps['xAxis'] && defaultX) nextProps['xAxis'] = defaultX;
+      if (!nextProps['labelKey'] && defaultX) nextProps['labelKey'] = defaultX;
+      if (!nextProps['yAxis'] && defaultY) nextProps['yAxis'] = defaultY;
+      if (!nextProps['valueKey'] && defaultY) nextProps['valueKey'] = defaultY;
+      if (!nextProps['seriesKeys'] && numCols.length > 0) nextProps['seriesKeys'] = numCols.slice(0, 4);
+    } else if (targetType === 'table') {
+      if (!Array.isArray(nextProps['columns']) || nextProps['columns'].length === 0) {
+        nextProps['columns'] = allCols;
+      }
+    } else if (targetType === 'kpi') {
+      if (!nextProps['valueKey'] && defaultY) nextProps['valueKey'] = defaultY;
+      if (!nextProps['metric'] && defaultY) nextProps['metric'] = defaultY;
+    } else if (targetType === 'map') {
+      if (!nextProps['regionKey'] && defaultX) nextProps['regionKey'] = defaultX;
+      if (!nextProps['valueKey'] && defaultY) nextProps['valueKey'] = defaultY;
+    }
+
+    nextProps['allColumns'] = allCols;
+
+    const updated: A2UIComponent = { ...comp, type: targetType, props: nextProps };
+    if (source === 'canvas') {
+      this.replaceComponentInActivePage(comp.id, updated, true);
+    } else {
+      const last = this.lastQueryResponse();
+      if (last) {
+        this.lastQueryResponse.set({
+          ...last,
+          page: {
+            ...last.page,
+            components: last.page.components.map(c => c.id === comp.id ? updated : c)
+          }
+        });
+      }
+    }
+  }
+
+  addCompanionView(comp: A2UIComponent) {
+    const lastRes = this.lastQueryResponse();
+    if (!lastRes) return;
+
+    const targetType = comp.type === 'table' ? 'chart' : 'table';
+    const nextProps: Record<string, any> = { ...(comp.props || {}) };
+    const data: any[] = Array.isArray(nextProps['data']) ? nextProps['data'] : [];
+    const allCols: string[] = Array.isArray(nextProps['allColumns']) && nextProps['allColumns'].length > 0
+      ? nextProps['allColumns']
+      : (data.length > 0 ? Object.keys(data[0]).filter(k => k !== 'tenant_id') : []);
+    const numCols = data.length > 0 ? allCols.filter(k => typeof data[0][k] === 'number') : [];
+    const catCols = allCols.filter(k => !numCols.includes(k) && k !== 'id');
+
+    if (targetType === 'table') {
+      nextProps['columns'] = allCols;
+      nextProps['title'] = `${nextProps['title'] || 'Query'} — Data Table`;
+    } else {
+      nextProps['chartType'] = 'bar';
+      nextProps['xAxis'] = catCols[0] || allCols[0] || '';
+      nextProps['yAxis'] = numCols[0] || allCols[1] || allCols[0] || '';
+      nextProps['labelKey'] = nextProps['xAxis'];
+      nextProps['valueKey'] = nextProps['yAxis'];
+      nextProps['title'] = `${nextProps['title'] || 'Query'} — Chart`;
+    }
+
+    const companion: A2UIComponent = {
+      id: `companion_${targetType}_${Date.now()}`,
+      type: targetType,
+      props: nextProps
+    };
+
+    const nextComps = [...lastRes.page.components, companion];
+    const updatedPage: A2UIResponse = {
+      ...lastRes,
+      page: { ...lastRes.page, components: nextComps }
+    };
+    this.lastQueryResponse.set(updatedPage);
+    this.showToast('success', targetType === 'table' ? 'Added companion Data Table!' : 'Added companion Chart!');
+  }
+
+  private replaceComponentInActivePage(compId: string, updated: A2UIComponent, markUnsaved: boolean) {
+    const activePage = this.dashboardService.activePage();
+    if (!activePage) return;
+    this.dashboardService.activePage.set({
+      ...activePage,
+      page: {
+        ...activePage.page,
+        components: activePage.page.components.map(c => c.id === compId ? updated : c)
+      }
+    });
+    if (markUnsaved) {
+      this.hasUnsavedChanges.set(true);
+    }
   }
 
   // ==========================================================
@@ -791,6 +986,24 @@ export class App implements OnInit {
     this.chartToSave.set(null);
   }
 
+  setChartTargetDashboardId(rawValue: string) {
+    if (rawValue === 'active') {
+      this.chartTargetDashboardId.set('active');
+    } else {
+      const parsed = Number(rawValue);
+      this.chartTargetDashboardId.set(Number.isFinite(parsed) ? parsed : 'active');
+    }
+  }
+
+  private getCanvasComponentsForDashboard(db: DashboardConfig): A2UIComponent[] {
+    const activeDb = this.dashboardService.activeDashboard();
+    const activePage = this.dashboardService.activePage();
+    if (activeDb && activeDb.id === db.id && activePage?.page?.components && activePage !== this.lastQueryResponse()) {
+      return [...activePage.page.components];
+    }
+    return this.dashboardService.parseLayoutComponents(db.layoutConfig);
+  }
+
   confirmSaveChartToDashboard() {
     const comp = this.chartToSave();
     if (!comp) return;
@@ -807,37 +1020,48 @@ export class App implements OnInit {
     };
 
     const targetId = this.chartTargetDashboardId();
+    const targetDb = targetId === 'active'
+      ? this.dashboardService.activeDashboard()
+      : this.dashboardService.dashboards().find(d => String(d.id) === String(targetId));
 
-    if (targetId === 'active' || !this.dashboardService.activeDashboard()) {
-      // Append to active canvas
-      this.appendComponentToWorkspace(updatedComp);
-      this.showToast('success', `Chart "${updatedComp.props.title}" added to active canvas!`);
-      this.closeSaveChartModal();
-      this.setStudioTab('canvas');
-    } else {
-      // Find target dashboard config
-      const db = this.dashboardService.dashboards().find(d => d.id === targetId);
-      if (db) {
-        let comps: A2UIComponent[] = [];
-        try {
-          comps = JSON.parse(db.layoutConfig);
-        } catch (e) {
-          comps = [];
+    if (targetDb && targetDb.id) {
+      const comps = [...this.getCanvasComponentsForDashboard(targetDb), updatedComp];
+      this.isSaving.set(true);
+      this.dashboardService.saveWorkspace(targetDb.name, JSON.stringify(comps), targetDb.id).subscribe({
+        next: (savedDb) => {
+          this.isSaving.set(false);
+          this.showToast('success', `Chart saved to dashboard "${savedDb.name}"!`);
+          this.closeSaveChartModal();
+          this.selectDashboard(savedDb);
+          this.setStudioTab('canvas');
+        },
+        error: (err) => {
+          this.isSaving.set(false);
+          console.error('Failed to save chart to dashboard:', err);
+          this.showToast('error', err.error?.error || 'Failed to save chart to target dashboard.');
         }
-        comps.push(updatedComp);
-        this.dashboardService.saveWorkspace(db.name, JSON.stringify(comps), db.id).subscribe({
-          next: (savedDb) => {
-            this.showToast('success', `Chart saved to dashboard "${savedDb.name}"!`);
-            this.closeSaveChartModal();
-            this.selectDashboard(savedDb);
-            this.setStudioTab('canvas');
-          },
-          error: (err) => {
-            console.error('Failed to save chart to dashboard:', err);
-            this.showToast('error', 'Failed to save chart to target dashboard.');
-          }
-        });
-      }
+      });
+    } else {
+      const existingComps = this.dashboardService.activePage()?.page?.components
+        ? [...this.dashboardService.activePage()!.page.components]
+        : [];
+      const comps = [...existingComps, updatedComp];
+      const workspaceName = targetDb?.name || this.chartCustomTitle() || 'My Analytics Workspace';
+      this.isSaving.set(true);
+      this.dashboardService.saveWorkspace(workspaceName, JSON.stringify(comps)).subscribe({
+        next: (savedDb) => {
+          this.isSaving.set(false);
+          this.showToast('success', `Chart saved to dashboard "${savedDb.name}"!`);
+          this.closeSaveChartModal();
+          this.selectDashboard(savedDb);
+          this.setStudioTab('canvas');
+        },
+        error: (err) => {
+          this.isSaving.set(false);
+          console.error('Failed to save chart to dashboard:', err);
+          this.showToast('error', err.error?.error || 'Failed to save chart to target dashboard.');
+        }
+      });
     }
   }
 
@@ -1068,9 +1292,12 @@ export class App implements OnInit {
     localStorage.setItem('tenantId', tenant);
     this.dashboardService.tenantId.set(tenant);
     this.dashboardService.activeDashboard.set(null);
+    this.lastQueryResponse.set(null);
+    this.datasourceService.reset();
     this.dashboardService.loadDashboards();
     this.loadDatasets();
     this.queryService.loadQueries();
+    this.datasourceService.fetchDataSources().subscribe({ error: () => {} });
     this.semanticService.fetchMetrics().subscribe();
     this.semanticService.fetchDimensions().subscribe();
     this.autonomousService.fetchAnomalies().subscribe();
@@ -1214,7 +1441,6 @@ export class App implements OnInit {
         this.isSaving.set(false);
         this.closeSaveAsModal();
         this.hasUnsavedChanges.set(false);
-        this.dashboardService.loadDashboards();
         this.selectDashboard(savedDb);
         this.showToast('success', `Workspace "${savedDb.name}" saved to database!`);
       },
@@ -1255,22 +1481,17 @@ export class App implements OnInit {
       this.dashboardService.setStoredActiveWorkspaceId(db.id);
     }
 
-    try {
-      const components = JSON.parse(db.layoutConfig) as A2UIComponent[];
-      const pageResponse: A2UIResponse = {
-        version: '1.0.0',
-        page: {
-          title: db.name,
-          layout: 'grid',
-          components: components
-        },
-        actions: []
-      };
-      this.dashboardService.activePage.set(pageResponse);
-    } catch (e) {
-      console.error('Failed to parse dashboard layout:', e);
-      this.dashboardService.error.set('Failed to parse dashboard configuration.');
-    }
+    const components = this.dashboardService.parseLayoutComponents(db.layoutConfig);
+    const pageResponse: A2UIResponse = {
+      version: '1.0.0',
+      page: {
+        title: db.name,
+        layout: 'grid',
+        components: components
+      },
+      actions: []
+    };
+    this.dashboardService.activePage.set(pageResponse);
   }
 
   createWorkspace() {
@@ -1399,14 +1620,16 @@ export class App implements OnInit {
   }
 
   private appendComponentToWorkspace(comp: A2UIComponent) {
+    const activeDb = this.dashboardService.activeDashboard();
     let activePage = this.dashboardService.activePage();
     if (!activePage) {
+      const baseComps = activeDb ? this.dashboardService.parseLayoutComponents(activeDb.layoutConfig) : [];
       activePage = {
         version: '1.0.0',
         page: {
-          title: this.dashboardService.activeDashboard()?.name || 'Studio Canvas',
+          title: activeDb?.name || 'Studio Canvas',
           layout: 'grid',
-          components: []
+          components: baseComps
         },
         actions: []
       };
@@ -1419,26 +1642,32 @@ export class App implements OnInit {
         components: updatedComponents
       }
     });
-    this.hasUnsavedChanges.set(true);
     this.dashboardService.editMode.set(true);
     this.selectedWidgetId.set(comp.id);
+
+    if (this.dashboardService.token()) {
+      const targetName = activeDb?.name || activePage.page.title || 'My Analytics Workspace';
+      this.dashboardService.saveWorkspace(targetName, JSON.stringify(updatedComponents), activeDb?.id).subscribe({
+        next: () => {
+          this.hasUnsavedChanges.set(false);
+        },
+        error: () => {
+          this.hasUnsavedChanges.set(true);
+        }
+      });
+    } else {
+      this.hasUnsavedChanges.set(true);
+    }
   }
 
   addToDashboard() {
     const activeDb = this.dashboardService.activeDashboard();
-    const lastRes = this.lastQueryResponse();
-    if (!activeDb || !lastRes) return;
+    const sourceRes = this.lastQueryResponse() || this.dashboardService.activePage();
+    if (!sourceRes || !sourceRes.page?.components?.length) return;
 
-    let existingComponents: A2UIComponent[] = [];
-    if (activeDb.layoutConfig) {
-      try {
-        existingComponents = JSON.parse(activeDb.layoutConfig) as A2UIComponent[];
-      } catch (e) {
-        console.error('Failed to parse active dashboard layout config:', e);
-      }
-    }
+    const existingComponents = activeDb ? this.getCanvasComponentsForDashboard(activeDb) : [];
 
-    const newComponents = lastRes.page.components.map(comp => {
+    const newComponents = sourceRes.page.components.map(comp => {
       const copy = JSON.parse(JSON.stringify(comp));
       if (!copy.props) copy.props = {};
       if (!copy.props.colSpan) {
@@ -1447,25 +1676,28 @@ export class App implements OnInit {
       if (!copy.props.widgetHeight) {
         copy.props.widgetHeight = 340;
       }
-      copy.id = `${copy.id}_${Date.now()}`;
+      copy.id = `${copy.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
       return copy;
     });
 
-    const updatedPage: A2UIResponse = {
-      version: '1.0.0',
-      page: {
-        title: activeDb.name,
-        layout: 'grid',
-        components: [...existingComponents, ...newComponents]
-      },
-      actions: []
-    };
+    const mergedComponents = [...existingComponents, ...newComponents];
+    const targetName = activeDb?.name || sourceRes.page.title || 'My Analytics Workspace';
 
-    this.dashboardService.activePage.set(updatedPage);
-    this.hasUnsavedChanges.set(true);
-    this.dashboardService.editMode.set(true);
-    this.lastQueryResponse.set(null);
-    this.showToast('success', 'AI Generated components added to workspace.');
+    this.isSaving.set(true);
+    this.dashboardService.saveWorkspace(targetName, JSON.stringify(mergedComponents), activeDb?.id).subscribe({
+      next: (savedDb) => {
+        this.isSaving.set(false);
+        this.selectDashboard(savedDb);
+        this.lastQueryResponse.set(null);
+        this.setStudioTab('canvas');
+        this.showToast('success', `Saved to workspace "${savedDb.name}"!`);
+      },
+      error: (err) => {
+        this.isSaving.set(false);
+        console.error('Failed to add components to dashboard:', err);
+        this.showToast('error', err.error?.error || 'Failed to save chart to dashboard.');
+      }
+    });
   }
 
   removeComponent(compId: string) {

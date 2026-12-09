@@ -30,6 +30,11 @@ public class JwtFilter extends OncePerRequestFilter {
         try {
             String jwt = getJwtFromRequest(request);
             String tenantId = request.getHeader("X-Tenant-ID");
+            if (!StringUtils.hasText(tenantId) || "null".equalsIgnoreCase(tenantId.trim()) || "undefined".equalsIgnoreCase(tenantId.trim())) {
+                tenantId = null;
+            } else {
+                tenantId = tenantId.trim();
+            }
 
             if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
                 String username = jwtTokenProvider.getUsernameFromToken(jwt);

@@ -50,11 +50,13 @@ public class SqlGeneratorService {
         String tenantId = com.telemind.analytics.security.TenantContext.getCurrentTenant();
         validateCustomDatasetReference(question, tenantId);
 
-        // If user provided a direct SQL query, execute directly
+        // If user provided a direct SQL query, execute directly (resolving any custom dataset alias to its physical table)
         String trimmed = question.trim();
-        if (trimmed.toLowerCase().startsWith("select")) {
+        String lowerTrimmed = trimmed.toLowerCase();
+        if (lowerTrimmed.startsWith("select") || lowerTrimmed.startsWith("with")) {
             log.info("Detected direct SQL query, bypassing translation: {}", trimmed);
-            return trimmed.replaceAll(";\\s*$", "");
+            String cleaned = trimmed.replaceAll(";\\s*$", "");
+            return resolveCustomDatasetTableNames(cleaned, tenantId);
         }
 
         // Try Ollama/AI if configured (non-empty api key field, or Ollama doesn't need one)
@@ -335,6 +337,33 @@ public class SqlGeneratorService {
             return "SELECT region, SUM(data_mb) AS data_mb FROM usage GROUP BY region ORDER BY data_mb DESC";
         }
 
+        // 12. Revenue by category
+        if (q.contains("revenue by category") || q.contains("sales by category") || (q.contains("revenue") && q.contains("category"))) {
+            return "SELECT category, SUM(amount) AS amount FROM revenue GROUP BY category ORDER BY amount DESC";
+        }
+
+        // 13. Subscribers by status
+        if ((q.contains("subscriber") || q.contains("user") || q.contains("customer")) && q.contains("by status")) {
+            return "SELECT status, COUNT(*) AS count FROM subscriber GROUP BY status ORDER BY count DESC";
+        }
+
+        // 14. Voice minutes by region or tower
+        if (q.contains("voice") && (q.contains("by region") || q.contains("region"))) {
+            return "SELECT region, SUM(voice_minutes) AS voice_minutes FROM usage GROUP BY region ORDER BY voice_minutes DESC";
+        }
+
+        // 15. Generic table/list requests for core tables
+        if ((q.contains("revenue") && (q.contains("table") || q.contains("list") || q.contains("all") || q.contains("records")))
+                && !q.contains("by region") && !q.contains("by category") && !q.contains("trend")) {
+            return "SELECT date, region, category, amount FROM revenue ORDER BY date DESC LIMIT 100";
+        }
+        if ((q.contains("usage") || q.contains("tower")) && (q.contains("table") || q.contains("list") || q.contains("all") || q.contains("records"))) {
+            return "SELECT tower, region, data_mb, voice_minutes, timestamp FROM usage ORDER BY data_mb DESC LIMIT 100";
+        }
+        if (q.contains("kpi") || q.contains("sla")) {
+            return "SELECT kpi_name, category, metric_value, target_value, unit, status FROM telecom_kpis ORDER BY kpi_name";
+        }
+
         // Heuristics fallback for custom tables
         String tenantId = com.telemind.analytics.security.TenantContext.getCurrentTenant();
         if (tenantId != null) {
@@ -385,52 +414,85 @@ public class SqlGeneratorService {
     private void validateCustomDatasetReference(String question, String tenantId) {
         if (tenantId == null) return;
         String q = question.toLowerCase();
+        boolean isSql = q.trim().startsWith("select") || q.trim().startsWith("with");
 
-        // 1. Find if the query has words after "from", "join", "table", "dataset", "into"
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
-            "\\b(from|join|table|dataset|into)\\s+([a-zA-Z0-9_\\.]+)\\b"
-        );
-        java.util.regex.Matcher matcher = pattern.matcher(q);
         List<CustomDataset> datasets = customDatasetRepository.findByTenantId(tenantId);
         java.util.Set<String> existingTables = new java.util.HashSet<>();
+        String sanitizedTenant = tenantId.replace("-", "_").toLowerCase();
         for (CustomDataset ds : datasets) {
-            existingTables.add(ds.getTableName().toLowerCase());
+            String tbl = ds.getTableName().toLowerCase();
+            existingTables.add(tbl);
+            existingTables.add("ds_" + sanitizedTenant + "_" + tbl);
         }
+
+        java.util.Set<String> standardTables = java.util.Set.of(
+                "subscriber", "revenue", "usage", "telecom_kpis",
+                "saved_queries", "dashboard_config", "custom_datasets", "users", "data_sources"
+        );
+        java.util.Set<String> noiseWords = java.util.Set.of(
+                "select", "where", "dual", "the", "a", "an", "of", "for", "with", "by", "on", "in", "to", "and", "or", "my", "this", "our", "your"
+        );
+
+        // Extract CTE names if WITH clause is used
+        java.util.Set<String> cteNames = new java.util.HashSet<>();
+        java.util.regex.Matcher cteMatcher = java.util.regex.Pattern.compile("\\b(?:with|,)\\s*([a-zA-Z0-9_]+)\\s+as\\s*\\(").matcher(q);
+        while (cteMatcher.find()) {
+            cteNames.add(cteMatcher.group(1).toLowerCase());
+        }
+
+        // 1. Validate explicit table references after FROM / JOIN (or dataset/into in SQL)
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+            isSql
+                ? "\\b(from|join|into)\\s+([a-zA-Z0-9_\\.]+)\\b"
+                : "\\b(from|join|dataset)\\s+([a-zA-Z0-9_\\.]+)\\b"
+        );
+        java.util.regex.Matcher matcher = pattern.matcher(q);
 
         while (matcher.find()) {
             String tableName = matcher.group(2).toLowerCase();
-            // Remove file extensions
+            if (tableName.contains(".")) {
+                tableName = tableName.substring(tableName.lastIndexOf('.') + 1);
+            }
             if (tableName.endsWith(".csv") || tableName.endsWith(".xlsx")) {
                 tableName = tableName.substring(0, tableName.lastIndexOf('.'));
             }
-            // Skip standard tables and common SQL keywords / noise words
-            if (tableName.equals("subscriber") || tableName.equals("revenue") || tableName.equals("usage") ||
-                tableName.equals("select") || tableName.equals("where") || tableName.equals("dual") ||
-                tableName.equals("the") || tableName.equals("a") || tableName.equals("an")) {
+            if (standardTables.contains(tableName) || noiseWords.contains(tableName) || cteNames.contains(tableName)) {
                 continue;
             }
-            // If the table name referenced is not registered, fail fast!
             if (!existingTables.contains(tableName)) {
                 throw new IllegalArgumentException("Dataset table '" + tableName + "' does not exist or has not been uploaded yet.");
             }
         }
 
-        // 2. Also check for standalone words with underscores or files
+        // 2. Check explicit file references (.csv / .xlsx)
         String[] words = q.split("\\s+");
         for (String word : words) {
-            // Remove punctuation
             word = word.replaceAll("[^a-zA-Z0-9_\\.]", "");
             if (word.endsWith(".csv") || word.endsWith(".xlsx")) {
                 String base = word.substring(0, word.lastIndexOf('.'));
                 if (!existingTables.contains(base)) {
                     throw new IllegalArgumentException("Dataset '" + word + "' has not been uploaded yet.");
                 }
-            } else if (word.contains("_") && !word.startsWith("_") && !word.endsWith("_")) {
-                // If it contains underscore, e.g., test_sales, check if it's an existing table
-                if (!word.equals("tenant_id") && !existingTables.contains(word)) {
-                    throw new IllegalArgumentException("Custom dataset table '" + word + "' does not exist or has not been uploaded yet.");
-                }
             }
         }
+    }
+
+    private String resolveCustomDatasetTableNames(String sql, String tenantId) {
+        if (tenantId == null || sql == null) return sql;
+        List<CustomDataset> datasets = customDatasetRepository.findByTenantId(tenantId);
+        if (datasets == null || datasets.isEmpty()) return sql;
+        String sanitizedTenant = tenantId.replace("-", "_");
+        String resolved = sql;
+        for (CustomDataset ds : datasets) {
+            String logical = ds.getTableName();
+            if (logical == null || logical.isBlank()) continue;
+            String physical = "ds_" + sanitizedTenant + "_" + logical;
+            // Replace FROM/JOIN <logical> (when not already prefixed with ds_)
+            resolved = resolved.replaceAll(
+                    "(?i)\\b(from|join)\\s+" + java.util.regex.Pattern.quote(logical) + "\\b",
+                    "$1 " + physical
+            );
+        }
+        return resolved;
     }
 }

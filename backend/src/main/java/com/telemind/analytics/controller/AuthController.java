@@ -155,31 +155,24 @@ public class AuthController {
             starterDb.setName("Executive Overview - " + orgName);
             starterDb.setTenantId(tenantId);
             starterDb.setLayoutConfig("""
-            {
-              "title": "{{orgName}} - Executive Intelligence",
-              "description": "Live workspace connected to your network & database",
-              "components": [
-                {
-                  "id": "kpi-welcome-1",
-                  "type": "KPI",
-                  "props": { "label": "Active Status", "value": "CONNECTED", "unit": "", "change": "+100%", "positive": true },
-                  "layout": { "colSpan": 4, "height": 130 }
-                },
-                {
-                  "id": "kpi-welcome-2",
-                  "type": "KPI",
-                  "props": { "label": "Primary Database", "value": "Ready", "unit": "", "change": "BYODB Ready", "positive": true },
-                  "layout": { "colSpan": 4, "height": 130 }
-                },
-                {
-                  "id": "kpi-welcome-3",
-                  "type": "KPI",
-                  "props": { "label": "Autonomous AI Agent", "value": "STANDBY", "unit": "", "change": "24/7 Scanning", "positive": true },
-                  "layout": { "colSpan": 4, "height": 130 }
-                }
-              ]
-            }
-            """.replace("{{orgName}}", orgName));
+            [
+              {
+                "id": "kpi-welcome-1",
+                "type": "kpi",
+                "props": { "title": "Active Status", "label": "Active Status", "value": "CONNECTED", "unit": "", "change": "+100%", "positive": true, "colSpan": 4, "widgetHeight": 260 }
+              },
+              {
+                "id": "kpi-welcome-2",
+                "type": "kpi",
+                "props": { "title": "Primary Database", "label": "Primary Database", "value": "Ready", "unit": "", "change": "BYODB Ready", "positive": true, "colSpan": 4, "widgetHeight": 260 }
+              },
+              {
+                "id": "kpi-welcome-3",
+                "type": "kpi",
+                "props": { "title": "Autonomous AI Agent", "label": "Autonomous AI Agent", "value": "STANDBY", "unit": "", "change": "24/7 Scanning", "positive": true, "colSpan": 4, "widgetHeight": 260 }
+              }
+            ]
+            """);
             dashboardRepository.save(starterDb);
 
             if (jdbcTemplate != null) {
