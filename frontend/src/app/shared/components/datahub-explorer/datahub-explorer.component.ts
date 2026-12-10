@@ -75,6 +75,18 @@ export class DataHubExplorerComponent implements OnInit {
   closeCustomDatasetPreview = output<void>();
   deleteCustomDataset = output<{ ds: CustomDataset; event: MouseEvent }>();
   pinWidget = output<A2UIComponent>();
+  saveAsView = output<{
+    name: string;
+    queryText: string;
+    queryType: string;
+    sourceType: 'DATAHUB';
+    connectionId?: number | null;
+    connectionName?: string;
+    databaseName?: string;
+    engineType?: string;
+    chartType?: string;
+    widgetConfig?: string;
+  }>();
 
   @ViewChild('editorTextarea') editorTextareaRef?: ElementRef<HTMLTextAreaElement>;
   @ViewChild('editorHighlight') editorHighlightRef?: ElementRef<HTMLPreElement>;
@@ -1099,6 +1111,69 @@ export class DataHubExplorerComponent implements OnInit {
     cloned.id = `datahub_pin_${Date.now()}`;
     this.pinWidget.emit(cloned);
     this.customizerTarget.set(null);
+  }
+
+  requestSaveDataHubView(): void {
+    const tab = this.activeTab();
+    const conn = this.selectedConnection();
+    const dialect = this.activeDialect();
+    const vis = this.activeVisualComponent();
+    let widgetConfigStr: string | undefined;
+    if (vis) {
+      const copy = JSON.parse(JSON.stringify(vis));
+      if (copy.props?.data) {
+        copy.props.data = copy.props.data.slice(0, 50);
+      }
+      widgetConfigStr = JSON.stringify(copy);
+    }
+    this.saveAsView.emit({
+      name: tab.title || 'DataHub View',
+      queryText: tab.queryText,
+      queryType: dialect.language,
+      sourceType: 'DATAHUB',
+      connectionId: tab.connectionId ?? conn?.id ?? null,
+      connectionName: conn?.name,
+      databaseName: tab.databaseName || this.activeDatabase() || conn?.databaseName,
+      engineType: conn?.dbType,
+      chartType: this.resultsViewMode() === 'chart' ? (vis?.props?.chartType || 'bar') : this.resultsViewMode(),
+      widgetConfig: widgetConfigStr
+    });
+  }
+
+  loadAndRunFromView(view: {
+    name?: string;
+    queryText: string;
+    connectionId?: number | null;
+    databaseName?: string;
+    widgetConfig?: string;
+  }): void {
+    if (view.connectionId) {
+      const conn = this.datasourceService.dataSources().find(d => d.id === view.connectionId);
+      if (conn) {
+        this.selectConnection(conn);
+      } else {
+        this.selectedConnectionId.set(view.connectionId);
+      }
+    }
+    this.updateActiveTab(t => ({
+      ...t,
+      title: view.name || t.title,
+      connectionId: view.connectionId ?? t.connectionId,
+      databaseName: view.databaseName || t.databaseName,
+      queryText: view.queryText
+    }));
+    if (view.widgetConfig) {
+      try {
+        const parsed = JSON.parse(view.widgetConfig) as A2UIComponent;
+        const mode = parsed.type === 'chart' || parsed.type === 'kpi' || parsed.type === 'table' ? parsed.type : 'table';
+        this.resultsViewMode.set(mode);
+        const { data, ...restProps } = parsed.props || {};
+        this.visualOverrides.set(restProps);
+      } catch {
+        // Ignore invalid widgetConfig
+      }
+    }
+    this.executeActiveQuery(0);
   }
 
   // ==========================================

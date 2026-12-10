@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, signal, effect, HostListener, computed, ViewChild, ElementRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, effect, HostListener, computed, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DashboardService, DashboardConfig } from './core/services/dashboard.service';
+import { ViewService, AnalyticsView, ViewStatus } from './core/services/view.service';
 import { AiService } from './core/services/ai.service';
 import { A2UIRegistryService } from './core/services/a2ui-registry.service';
 import { A2UIValidationService } from './core/services/a2ui-validation.service';
@@ -22,7 +23,7 @@ import { ENGINE_DIALECTS } from './core/services/datahub.service';
 import { DataHubExplorerComponent } from './shared/components/datahub-explorer/datahub-explorer.component';
 import { WidgetCustomizerComponent, CHART_TYPE_OPTIONS } from './shared/components/widget-customizer/widget-customizer.component';
 
-export type StudioTab = 'canvas' | 'visual_gallery' | 'google_maps' | 'link_analysis' | 'data_hub' | 'ai_copilot' | 'semantic_store' | 'autonomous_rca';
+export type StudioTab = 'canvas' | 'visual_gallery' | 'google_maps' | 'link_analysis' | 'data_hub' | 'ai_copilot' | 'views' | 'semantic_store' | 'autonomous_rca';
 
 export interface SqlSuggestion {
   label: string;
@@ -48,8 +49,9 @@ export interface SqlSuggestion {
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   protected readonly dashboardService = inject(DashboardService);
+  protected readonly viewService = inject(ViewService);
   protected readonly queryService = inject(QueryService);
   private readonly aiService = inject(AiService);
   private readonly registry = inject(A2UIRegistryService);
@@ -61,6 +63,8 @@ export class App implements OnInit {
   protected readonly datasourceService = inject(DatasourceService);
 
   @ViewChild('sqlTextarea') sqlTextareaRef?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('canvasGrid') canvasGridRef?: ElementRef<HTMLDivElement>;
+  @ViewChild(DataHubExplorerComponent) dataHubExplorerRef?: DataHubExplorerComponent;
 
   constructor() {
     effect(() => {
@@ -176,6 +180,46 @@ export class App implements OnInit {
   chartTargetDashboardId = signal<number | 'active'>('active');
   chartTargetColSpan = signal<number>(6);
   chartTargetHeight = signal<number>(340);
+
+  // Saved Views & Drafts Studio Signals
+  viewStatusFilter = signal<'ALL' | 'SAVED' | 'DRAFT'>('ALL');
+  viewSearchFilter = signal<string>('');
+  expandedViewQueries = signal<Record<number, boolean>>({});
+  showViewModal = signal<boolean>(false);
+  editingViewId = signal<number | null>(null);
+  viewFormName = signal<string>('');
+  viewFormDesc = signal<string>('');
+  viewFormQueryText = signal<string>('');
+  viewFormQueryType = signal<string>('SQL');
+  viewFormSourceType = signal<'AI_COPILOT' | 'DATAHUB' | 'CANVAS'>('AI_COPILOT');
+  viewFormConnectionId = signal<number | null>(null);
+  viewFormConnectionName = signal<string>('');
+  viewFormDatabaseName = signal<string>('');
+  viewFormEngineType = signal<string>('');
+  viewFormChartType = signal<string>('bar');
+  viewFormWidgetConfig = signal<string>('');
+  isSavingView = signal<boolean>(false);
+
+  filteredViews = computed<AnalyticsView[]>(() => {
+    const status = this.viewStatusFilter();
+    const q = this.viewSearchFilter().trim().toLowerCase();
+    return this.viewService.views().filter(v => {
+      if (status !== 'ALL' && v.status !== status) return false;
+      if (!q) return true;
+      return (
+        v.name.toLowerCase().includes(q) ||
+        (v.description || '').toLowerCase().includes(q) ||
+        v.queryText.toLowerCase().includes(q) ||
+        (v.connectionName || '').toLowerCase().includes(q) ||
+        (v.chartType || '').toLowerCase().includes(q)
+      );
+    });
+  });
+
+  // Mouse Drag-Resize State for Dashboard Widgets
+  resizingWidget = signal<{ compId: string; mode: 'width' | 'height' | 'both'; colSpan: number; height: number } | null>(null);
+  private resizeMoveListener: ((e: MouseEvent) => void) | null = null;
+  private resizeUpListener: ((e: MouseEvent) => void) | null = null;
 
   // Custom Datasets signals
   datasets = signal<CustomDataset[]>([]);
@@ -318,6 +362,10 @@ export class App implements OnInit {
     }
   }
 
+  ngOnDestroy() {
+    this.stopWidgetResize();
+  }
+
   executeCertifiedMetric(metricId: string, dimension?: string): void {
     this.dashboardService.loading.set(true);
     this.semanticService.executeMetric(metricId, dimension).subscribe({
@@ -426,6 +474,7 @@ export class App implements OnInit {
     this.dashboardService.loadDashboards();
     this.loadDatasets();
     this.queryService.loadQueries();
+    this.viewService.loadViews();
     this.dashboardService.restoreActiveWorkspace();
     this.semanticService.fetchMetrics().subscribe();
     this.semanticService.fetchDimensions().subscribe();
@@ -546,6 +595,7 @@ export class App implements OnInit {
   onLogout() {
     this.dashboardService.logout();
     this.datasourceService.reset();
+    this.viewService.reset();
     this.datasets.set([]);
     this.activePreviewDataset.set(null);
     this.lastQueryResponse.set(null);
@@ -1083,7 +1133,222 @@ export class App implements OnInit {
   }
 
   // ==========================================================
-  // WORKSPACE REDESIGN: DRAG & DROP & FLEXIBLE SIZING
+  // ANALYTICS VIEWS & DRAFTS (SAVE FOR FUTURE OR DRAFT + QUERIES)
+  // ==========================================================
+  openCreateViewModal(): void {
+    this.editingViewId.set(null);
+    this.viewFormName.set('');
+    this.viewFormDesc.set('');
+    this.viewFormQueryText.set(this.aiInputMode() === 'sql' ? this.sqlEditorValue() : (this.queryText() || 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region ORDER BY amount DESC;'));
+    this.viewFormQueryType.set(this.aiInputMode() === 'sql' ? 'SQL' : 'NATURAL_LANGUAGE');
+    this.viewFormSourceType.set('AI_COPILOT');
+    this.viewFormConnectionId.set(null);
+    this.viewFormConnectionName.set('');
+    this.viewFormDatabaseName.set('');
+    this.viewFormEngineType.set('');
+    this.viewFormChartType.set('bar');
+    this.viewFormWidgetConfig.set('');
+    this.showViewModal.set(true);
+  }
+
+  openSaveCopilotViewModal(comp: A2UIComponent): void {
+    const metaSql = this.lastQueryResponse()?.metadata?.['sql'];
+    const editorQuery = this.aiInputMode() === 'sql' ? this.sqlEditorValue().trim() : this.queryText().trim();
+    const queryText = (typeof metaSql === 'string' && metaSql.trim()) ? metaSql.trim() : editorQuery;
+    const compCopy = JSON.parse(JSON.stringify(comp));
+    if (compCopy.props?.data) {
+      compCopy.props.data = compCopy.props.data.slice(0, 50);
+    }
+
+    this.editingViewId.set(null);
+    this.viewFormName.set(comp.props?.title || 'AI Analytics View');
+    this.viewFormDesc.set('');
+    this.viewFormQueryText.set(queryText || 'SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region;');
+    this.viewFormQueryType.set((typeof metaSql === 'string' && metaSql.trim()) || this.aiInputMode() === 'sql' ? 'SQL' : 'NATURAL_LANGUAGE');
+    this.viewFormSourceType.set('AI_COPILOT');
+    this.viewFormConnectionId.set(null);
+    this.viewFormConnectionName.set('');
+    this.viewFormDatabaseName.set('');
+    this.viewFormEngineType.set('');
+    this.viewFormChartType.set(comp.type === 'chart' ? (comp.props?.chartType || 'bar') : comp.type);
+    this.viewFormWidgetConfig.set(JSON.stringify(compCopy));
+    this.showViewModal.set(true);
+  }
+
+  openSaveDataHubViewModal(payload: {
+    name: string;
+    queryText: string;
+    queryType: string;
+    sourceType: 'DATAHUB';
+    connectionId?: number | null;
+    connectionName?: string;
+    databaseName?: string;
+    engineType?: string;
+    chartType?: string;
+    widgetConfig?: string;
+  }): void {
+    this.editingViewId.set(null);
+    this.viewFormName.set(payload.name || 'DataHub Query View');
+    this.viewFormDesc.set('');
+    this.viewFormQueryText.set(payload.queryText || '');
+    this.viewFormQueryType.set(payload.queryType || 'SQL');
+    this.viewFormSourceType.set('DATAHUB');
+    this.viewFormConnectionId.set(payload.connectionId ?? null);
+    this.viewFormConnectionName.set(payload.connectionName || '');
+    this.viewFormDatabaseName.set(payload.databaseName || '');
+    this.viewFormEngineType.set(payload.engineType || '');
+    this.viewFormChartType.set(payload.chartType || 'table');
+    this.viewFormWidgetConfig.set(payload.widgetConfig || '');
+    this.showViewModal.set(true);
+  }
+
+  openEditViewModal(view: AnalyticsView): void {
+    this.editingViewId.set(view.id ?? null);
+    this.viewFormName.set(view.name);
+    this.viewFormDesc.set(view.description || '');
+    this.viewFormQueryText.set(view.queryText);
+    this.viewFormQueryType.set(view.queryType || 'SQL');
+    this.viewFormSourceType.set((view.sourceType as any) || 'AI_COPILOT');
+    this.viewFormConnectionId.set(view.connectionId ?? null);
+    this.viewFormConnectionName.set(view.connectionName || '');
+    this.viewFormDatabaseName.set(view.databaseName || '');
+    this.viewFormEngineType.set(view.engineType || '');
+    this.viewFormChartType.set(view.chartType || 'bar');
+    this.viewFormWidgetConfig.set(view.widgetConfig || '');
+    this.showViewModal.set(true);
+  }
+
+  closeViewModal(): void {
+    this.showViewModal.set(false);
+    this.editingViewId.set(null);
+  }
+
+  saveViewModal(status: ViewStatus): void {
+    const name = this.viewFormName().trim();
+    const queryText = this.viewFormQueryText().trim();
+    if (!name || !queryText) {
+      this.showToast('error', 'View name and query text are required.');
+      return;
+    }
+
+    const payload: Partial<AnalyticsView> = {
+      name,
+      description: this.viewFormDesc().trim(),
+      queryText,
+      queryType: this.viewFormQueryType(),
+      sourceType: this.viewFormSourceType(),
+      connectionId: this.viewFormConnectionId(),
+      connectionName: this.viewFormConnectionName() || undefined,
+      databaseName: this.viewFormDatabaseName() || undefined,
+      engineType: this.viewFormEngineType() || undefined,
+      chartType: this.viewFormChartType(),
+      widgetConfig: this.viewFormWidgetConfig() || undefined,
+      status
+    };
+
+    const editId = this.editingViewId();
+    this.isSavingView.set(true);
+    const obs = editId
+      ? this.viewService.updateView(editId, payload)
+      : this.viewService.createView(payload);
+
+    obs.subscribe({
+      next: (saved) => {
+        this.isSavingView.set(false);
+        this.closeViewModal();
+        const label = saved.status === 'DRAFT' ? 'saved as Draft' : 'saved for future use';
+        this.showToast('success', `View "${saved.name}" ${label}!`);
+      },
+      error: (err) => {
+        this.isSavingView.set(false);
+        this.showToast('error', err.error?.error || 'Failed to save view.');
+      }
+    });
+  }
+
+  publishDraftView(view: AnalyticsView): void {
+    if (!view.id) return;
+    this.viewService.publishView(view.id).subscribe({
+      next: (saved) => {
+        this.showToast('success', `Draft "${saved.name}" published to Saved Views!`);
+      },
+      error: (err) => {
+        this.showToast('error', err.error?.error || 'Failed to publish draft view.');
+      }
+    });
+  }
+
+  deleteSavedView(view: AnalyticsView): void {
+    if (!view.id || !confirm(`Delete view "${view.name}"?`)) return;
+    this.viewService.deleteView(view.id).subscribe({
+      next: () => this.showToast('info', `View "${view.name}" deleted.`),
+      error: (err) => this.showToast('error', err.error?.error || 'Failed to delete view.')
+    });
+  }
+
+  toggleViewQueryExpanded(viewId: number): void {
+    this.expandedViewQueries.update(map => ({ ...map, [viewId]: map[viewId] === false }));
+  }
+
+  copyViewQuery(queryText: string): void {
+    navigator.clipboard?.writeText(queryText).then(() => {
+      this.showToast('info', 'View query copied to clipboard!');
+    }).catch(() => {});
+  }
+
+  runAnalyticsView(view: AnalyticsView): void {
+    if (view.sourceType === 'DATAHUB' && view.connectionId) {
+      this.setStudioTab('data_hub');
+      setTimeout(() => {
+        this.dataHubExplorerRef?.loadAndRunFromView({
+          name: view.name,
+          queryText: view.queryText,
+          connectionId: view.connectionId,
+          databaseName: view.databaseName,
+          widgetConfig: view.widgetConfig
+        });
+      });
+      this.showToast('info', `Running view "${view.name}" in Data Hub...`);
+      return;
+    }
+
+    this.setStudioTab('ai_copilot');
+    if (view.chartType && !['table', 'kpi'].includes(view.chartType)) {
+      this.desiredVisualization.set(view.chartType);
+    } else if (view.chartType) {
+      this.desiredVisualization.set(view.chartType);
+    }
+    this.runQuery(view.queryText, view.chartType);
+    this.showToast('info', `Executing query for view "${view.name}"...`);
+  }
+
+  addViewToDashboard(view: AnalyticsView): void {
+    if (view.widgetConfig) {
+      try {
+        const parsed = JSON.parse(view.widgetConfig) as A2UIComponent;
+        const cloned: A2UIComponent = {
+          ...parsed,
+          id: `view_${view.id || Date.now()}_${Date.now()}`,
+          props: {
+            ...(parsed.props || {}),
+            title: view.name,
+            colSpan: parsed.props?.colSpan || 6,
+            widgetHeight: parsed.props?.widgetHeight || 340
+          }
+        };
+        this.appendComponentToWorkspace(cloned);
+        this.setStudioTab('canvas');
+        this.showToast('success', `View "${view.name}" added to Canvas!`);
+        return;
+      } catch {
+        // Fallback to running query
+      }
+    }
+    this.runAnalyticsView(view);
+  }
+
+  // ==========================================================
+  // WORKSPACE REDESIGN: MOUSE DRAG RESIZE & FLEXIBLE SIZING
   // ==========================================================
   selectWidget(compId: string, event?: MouseEvent) {
     if (!this.dashboardService.editMode()) return;
@@ -1091,21 +1356,83 @@ export class App implements OnInit {
     this.selectedWidgetId.set(this.selectedWidgetId() === compId ? null : compId);
   }
 
+  startWidgetResize(event: MouseEvent, comp: A2UIComponent, mode: 'width' | 'height' | 'both') {
+    if (!this.dashboardService.editMode()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.stopWidgetResize();
+
+    this.selectedWidgetId.set(comp.id);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startColSpan = Number(comp.props?.colSpan) || 6;
+    const startHeight = Number(comp.props?.widgetHeight) || 340;
+    const gridWidth = this.canvasGridRef?.nativeElement?.getBoundingClientRect().width || 1100;
+    const colWidth = Math.max(40, gridWidth / 12);
+
+    this.resizingWidget.set({ compId: comp.id, mode, colSpan: startColSpan, height: startHeight });
+
+    this.resizeMoveListener = (moveEvent: MouseEvent) => {
+      let nextColSpan = startColSpan;
+      let nextHeight = startHeight;
+
+      if (mode === 'width' || mode === 'both') {
+        const deltaCols = Math.round((moveEvent.clientX - startX) / colWidth);
+        nextColSpan = Math.max(3, Math.min(12, startColSpan + deltaCols));
+      }
+      if (mode === 'height' || mode === 'both') {
+        const deltaY = moveEvent.clientY - startY;
+        nextHeight = Math.max(220, Math.min(800, Math.round((startHeight + deltaY) / 10) * 10));
+      }
+
+      this.resizingWidget.set({ compId: comp.id, mode, colSpan: nextColSpan, height: nextHeight });
+      this.updateComponentProps(comp.id, (props) => {
+        if (mode === 'width' || mode === 'both') props['colSpan'] = nextColSpan;
+        if (mode === 'height' || mode === 'both') props['widgetHeight'] = nextHeight;
+      });
+    };
+
+    this.resizeUpListener = () => {
+      this.stopWidgetResize();
+    };
+
+    window.addEventListener('mousemove', this.resizeMoveListener);
+    window.addEventListener('mouseup', this.resizeUpListener);
+  }
+
+  private stopWidgetResize() {
+    if (this.resizeMoveListener) {
+      window.removeEventListener('mousemove', this.resizeMoveListener);
+      this.resizeMoveListener = null;
+    }
+    if (this.resizeUpListener) {
+      window.removeEventListener('mouseup', this.resizeUpListener);
+      this.resizeUpListener = null;
+    }
+    this.resizingWidget.set(null);
+  }
+
   private updateComponentProps(compId: string, updater: (props: Record<string, any>) => void) {
     if (!this.dashboardService.editMode()) return;
     const activePage = this.dashboardService.activePage();
     if (!activePage) return;
 
-    const comp = activePage.page.components.find(c => c.id === compId);
-    if (!comp) return;
+    let updated = false;
+    const nextComponents = activePage.page.components.map(c => {
+      if (c.id !== compId) return c;
+      updated = true;
+      const nextProps = { ...(c.props || {}) };
+      updater(nextProps);
+      return { ...c, props: nextProps };
+    });
 
-    if (!comp.props) comp.props = {};
-    updater(comp.props);
+    if (!updated) return;
+
     this.dashboardService.activePage.set({
       ...activePage,
       page: {
         ...activePage.page,
-        components: [...activePage.page.components]
+        components: nextComponents
       }
     });
     this.hasUnsavedChanges.set(true);
@@ -1294,9 +1621,11 @@ export class App implements OnInit {
     this.dashboardService.activeDashboard.set(null);
     this.lastQueryResponse.set(null);
     this.datasourceService.reset();
+    this.viewService.reset();
     this.dashboardService.loadDashboards();
     this.loadDatasets();
     this.queryService.loadQueries();
+    this.viewService.loadViews();
     this.datasourceService.fetchDataSources().subscribe({ error: () => {} });
     this.semanticService.fetchMetrics().subscribe();
     this.semanticService.fetchDimensions().subscribe();
@@ -1504,7 +1833,8 @@ export class App implements OnInit {
         this.isSaving.set(false);
         this.newDashboardName.set('');
         this.selectDashboard(newDb);
-        this.showToast('success', `Workspace "${newDb.name}" created!`);
+        this.dashboardService.editMode.set(true);
+        this.showToast('success', `Workspace "${newDb.name}" created! Drag edges on widgets to resize.`);
       },
       error: (err) => {
         this.isSaving.set(false);

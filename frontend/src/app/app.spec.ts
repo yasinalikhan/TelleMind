@@ -171,4 +171,78 @@ describe('App', () => {
     expect(receivedSuccess).toBe(false);
     expect(receivedError).toBe(true);
   });
+
+  it('should resize chart and table widgets via mouse drag events in edit mode', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    const dashboardService = TestBed.inject(DashboardService);
+
+    dashboardService.token.set('test-token');
+    const db: DashboardConfig = {
+      id: 55,
+      name: 'Resize Test Dashboard',
+      layoutConfig: JSON.stringify([
+        { id: 'chart_1', type: 'chart', props: { chartType: 'bar', title: 'Rev Chart', colSpan: 6, widgetHeight: 340, data: [] } },
+        { id: 'table_1', type: 'table', props: { title: 'Rev Table', colSpan: 6, widgetHeight: 340, data: [] } }
+      ])
+    };
+    app.selectDashboard(db);
+    app.toggleEditMode();
+    fixture.detectChanges();
+
+    const chartComp = dashboardService.activePage()!.page.components[0];
+    const startEvent = new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true });
+    app.startWidgetResize(startEvent, chartComp, 'both');
+
+    // Drag right by ~275px (~3 cols on 1100px fallback grid) and down by 120px
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 775, clientY: 420 }));
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    fixture.detectChanges();
+
+    const updatedChart = dashboardService.activePage()!.page.components[0];
+    expect(updatedChart.props.colSpan).toBeGreaterThan(6);
+    expect(updatedChart.props.widgetHeight).toBe(460);
+    expect(app.resizingWidget()).toBeNull();
+    expect(app.hasUnsavedChanges()).toBe(true);
+  });
+
+  it('should create draft/saved views and display queries against views', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    const dashboardService = TestBed.inject(DashboardService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    dashboardService.token.set('test-token');
+    app.openCreateViewModal();
+    app.viewFormName.set('Regional Churn Draft');
+    app.viewFormQueryText.set('SELECT region, COUNT(*) AS churned FROM subscriber WHERE status = \'Inactive\' GROUP BY region;');
+    app.viewFormChartType.set('bar');
+
+    app.saveViewModal('DRAFT');
+
+    const createReq = httpMock.expectOne('http://localhost:8080/api/views');
+    expect(createReq.request.method).toBe('POST');
+    expect(createReq.request.body.status).toBe('DRAFT');
+    expect(createReq.request.body.queryText).toContain('SELECT region');
+
+    createReq.flush({
+      id: 10,
+      name: 'Regional Churn Draft',
+      queryText: createReq.request.body.queryText,
+      queryType: 'SQL',
+      sourceType: 'AI_COPILOT',
+      chartType: 'bar',
+      status: 'DRAFT',
+      updatedAt: new Date().toISOString()
+    });
+
+    app.setStudioTab('views');
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('Regional Churn Draft');
+    expect(compiled.textContent).toContain('Query Against View');
+    expect(compiled.textContent).toContain('SELECT region, COUNT(*) AS churned');
+    expect(app.filteredViews().length).toBe(1);
+  });
 });

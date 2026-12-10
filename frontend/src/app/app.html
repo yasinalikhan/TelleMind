@@ -390,6 +390,26 @@
               <span>AI Copilot</span>
             </button>
 
+            <!-- 6b. Saved Views & Drafts -->
+            <button (click)="setStudioTab('views')"
+                    [class.text-white]="activeStudioTab() === 'views'"
+                    [class.border-amber-400]="activeStudioTab() === 'views'"
+                    [class.bg-white/[0.04]]="activeStudioTab() === 'views'"
+                    [class.text-slate-400]="activeStudioTab() !== 'views'"
+                    [class.border-transparent]="activeStudioTab() !== 'views'"
+                    class="h-full flex items-center gap-1.5 px-3 border-b-2 font-semibold transition-all hover:text-white hover:bg-white/[0.03] whitespace-nowrap">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5 text-amber-400">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+              </svg>
+              <span>Views &amp; Drafts</span>
+              @if (viewService.views().length > 0) {
+                <span class="px-1.5 py-0.2 bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold rounded-full">
+                  {{ viewService.views().length }}
+                </span>
+              }
+            </button>
+
             <!-- 7. Semantic Metric Store -->
             <button (click)="setStudioTab('semantic_store')"
                     [class.text-white]="activeStudioTab() === 'semantic_store'"
@@ -510,6 +530,15 @@
                       class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all font-semibold">
                 <span>🤖</span><span>AI Copilot</span>
               </button>
+              <button (click)="setStudioTab('views')" [class.bg-amber-600/20]="activeStudioTab() === 'views'" [class.text-amber-300]="activeStudioTab() === 'views'"
+                      class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all font-semibold">
+                <div class="flex items-center gap-2">
+                  <span>👁️</span><span>Views &amp; Drafts</span>
+                </div>
+                @if (viewService.views().length > 0) {
+                  <span class="bg-amber-500/20 text-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full">{{ viewService.views().length }}</span>
+                }
+              </button>
               <button (click)="setStudioTab('semantic_store')" [class.bg-indigo-600/20]="activeStudioTab() === 'semantic_store'" [class.text-indigo-300]="activeStudioTab() === 'semantic_store'"
                       class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all font-semibold">
                 <span>🏛️</span><span>Semantic Store</span>
@@ -570,7 +599,7 @@
                 </h2>
                 <p class="text-xs text-slate-400 mt-0.5">
                   @if (dashboardService.editMode()) {
-                    Edit Mode active — click any widget to resize, drag handle to reorder, then click Save
+                    Edit Mode active — select a widget &amp; drag its right edge, bottom edge, or corner handle with your mouse to resize, then click Save
                   } @else {
                     Live BI dashboard view — enable Edit Layout &amp; Sizes to customize widgets
                   }
@@ -621,37 +650,20 @@
               <div class="mb-4 p-3 rounded-2xl border border-indigo-500/40 bg-[#0f172e]/95 backdrop-blur-xl shadow-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150"
                    (click)="$event.stopPropagation()">
                 
-                <!-- Left: Title & Status -->
-                <div class="flex items-center gap-2">
+                <!-- Left: Title & Mouse Resize Hint -->
+                <div class="flex items-center gap-2.5 flex-wrap">
                   <span class="flex h-2.5 w-2.5 rounded-full bg-indigo-400 animate-ping"></span>
                   <span class="text-xs font-bold text-white">Adjust Selected Chart Size:</span>
-                </div>
-
-                <!-- Center: Width Adjustment Buttons -->
-                <div class="flex flex-wrap items-center gap-2 bg-slate-950/70 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Width:</span>
-                  <button (click)="changeColSpan(selId, -1)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold" title="Narrow Width">−</button>
-                  <button (click)="changeColSpan(selId, 1)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold" title="Widen Width">+</button>
-                  <div class="h-3 w-px bg-white/10 mx-1"></div>
-                  <!-- Width Presets -->
-                  <button (click)="setColSpan(selId, 3)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">25% (3c)</button>
-                  <button (click)="setColSpan(selId, 4)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">33% (4c)</button>
-                  <button (click)="setColSpan(selId, 6)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">50% (6c)</button>
-                  <button (click)="setColSpan(selId, 8)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">66% (8c)</button>
-                  <button (click)="setColSpan(selId, 12)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">100% (12c)</button>
-                </div>
-
-                <!-- Height Adjustment Buttons -->
-                <div class="flex flex-wrap items-center gap-2 bg-slate-950/70 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Height:</span>
-                  <button (click)="changeWidgetHeight(selId, -60)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold" title="Shorten Height">−</button>
-                  <button (click)="changeWidgetHeight(selId, 60)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold" title="Increase Height">+</button>
-                  <div class="h-3 w-px bg-white/10 mx-1"></div>
-                  <!-- Height Presets -->
-                  <button (click)="setWidgetHeight(selId, 260)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">Compact (260px)</button>
-                  <button (click)="setWidgetHeight(selId, 340)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">Standard (340px)</button>
-                  <button (click)="setWidgetHeight(selId, 480)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">Tall (480px)</button>
-                  <button (click)="setWidgetHeight(selId, 600)" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-indigo-600 text-slate-300 hover:text-white">Hero (600px)</button>
+                  @for (c of dashboardService.activePage()?.page?.components || []; track c.id) {
+                    @if (c.id === selId) {
+                      <span class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-cyan-500/30 text-[11px] font-mono text-cyan-300 font-bold">
+                        {{ c.props?.colSpan || 6 }}/12 cols · {{ c.props?.widgetHeight || 340 }}px
+                      </span>
+                    }
+                  }
+                  <span class="text-[11px] text-slate-400">
+                    Drag the widget's <strong class="text-indigo-300">right edge</strong>, <strong class="text-cyan-300">bottom edge</strong>, or <strong class="text-emerald-300">corner grip ↘</strong> with your mouse to resize
+                  </span>
                 </div>
 
                 <!-- Right: Customize / Remove / Deselect -->
@@ -686,13 +698,14 @@
               </div>
             }
 
-            <!-- Canvas Components Grid with Drag & Drop & Sizing Highlights -->
+            <!-- Canvas Components Grid with Drag & Drop & Mouse-Drag Sizing -->
             @if (dashboardService.activePage()?.page?.components; as comps) {
-              <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start content-start">
+              <div #canvasGrid class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start content-start">
                 @for (comp of comps; track comp.id; let idx = $index; let count = $count) {
                   <div [class]="getColSpanClass(comp)"
-                       [class.ring-2]="dashboardService.editMode() && selectedWidgetId() === comp.id"
-                       [class.ring-indigo-500]="dashboardService.editMode() && selectedWidgetId() === comp.id"
+                       [class.ring-2]="dashboardService.editMode() && (selectedWidgetId() === comp.id || resizingWidget()?.compId === comp.id)"
+                       [class.ring-indigo-500]="dashboardService.editMode() && selectedWidgetId() === comp.id && resizingWidget()?.compId !== comp.id"
+                       [class.ring-cyan-400]="dashboardService.editMode() && resizingWidget()?.compId === comp.id"
                        [class.shadow-2xl]="dashboardService.editMode() && selectedWidgetId() === comp.id"
                        [class.border-2]="dashboardService.editMode() && dragOverIndex() === idx"
                        [class.border-dashed]="dashboardService.editMode() && dragOverIndex() === idx"
@@ -703,7 +716,7 @@
                        (dragover)="dashboardService.editMode() && onDragOver($event, idx)"
                        (dragleave)="dashboardService.editMode() && onDragLeave()"
                        (drop)="dashboardService.editMode() && onDrop($event, idx)"
-                       class="min-w-0 relative group/card transition-all duration-200 rounded-2xl">
+                       class="min-w-0 relative group/card transition-all duration-150 rounded-2xl">
                     
                     <!-- Edit Controls Floating Ribbon (ONLY active when Edit Mode is enabled) -->
                     @if (dashboardService.editMode()) {
@@ -731,17 +744,10 @@
 
                         <div class="h-3 w-px bg-white/10"></div>
 
-                        <!-- Width Sizing Buttons -->
-                        <button (click)="changeColSpan(comp.id, -1)" class="p-1 text-slate-400 hover:text-white font-mono text-[10px]" title="Narrow widget width">−</button>
-                        <span class="text-[9px] font-mono text-indigo-300 font-bold px-0.5">{{ comp.props?.colSpan || 6 }}w</span>
-                        <button (click)="changeColSpan(comp.id, 1)" class="p-1 text-slate-400 hover:text-white font-mono text-[10px]" title="Widen widget width">+</button>
-
-                        <div class="h-3 w-px bg-white/10"></div>
-
-                        <!-- Height Sizing Buttons -->
-                        <button (click)="changeWidgetHeight(comp.id, -60)" class="p-1 text-slate-400 hover:text-white font-mono text-[10px]" title="Decrease widget height">▼</button>
-                        <span class="text-[9px] font-mono text-cyan-300 font-bold px-0.5">{{ comp.props?.widgetHeight || 340 }}h</span>
-                        <button (click)="changeWidgetHeight(comp.id, 60)" class="p-1 text-slate-400 hover:text-white font-mono text-[10px]" title="Increase widget height">▲</button>
+                        <!-- Live Mouse-Resize Size Indicator -->
+                        <span class="text-[9px] font-mono text-cyan-300 font-bold px-1.5 py-0.5 rounded bg-slate-900/90 border border-white/10" title="Drag widget right edge, bottom edge, or corner with mouse to resize">
+                          {{ comp.props?.colSpan || 6 }}c · {{ comp.props?.widgetHeight || 340 }}px
+                        </span>
 
                         <div class="h-3 w-px bg-white/10"></div>
 
@@ -779,6 +785,42 @@
                       <a2ui-table [id]="comp.id" [props]="comp.props" [events]="comp.events || []" [showCustomizeButton]="true" (customizeRequested)="openWidgetCustomizer(comp, 'canvas')" />
                     } @else if (comp.type === 'map') {
                       <a2ui-map [id]="comp.id" [props]="comp.props" [events]="comp.events || []" />
+                    }
+
+                    <!-- Direct Mouse-Drag Resize Handles (Edit Mode Only) -->
+                    @if (dashboardService.editMode()) {
+                      <!-- Right Edge Width Resize Handle -->
+                      <div (mousedown)="startWidgetResize($event, comp, 'width')"
+                           title="Drag right edge horizontally with mouse to resize width"
+                           class="absolute top-4 bottom-4 -right-1.5 w-3 z-40 cursor-ew-resize flex items-center justify-center opacity-0 group-hover/card:opacity-100 transition-opacity"
+                           [class.opacity-100]="selectedWidgetId() === comp.id || resizingWidget()?.compId === comp.id">
+                        <div class="w-1 h-12 rounded-full bg-indigo-400/90 shadow-[0_0_8px_rgba(129,140,248,0.8)]"></div>
+                      </div>
+
+                      <!-- Bottom Edge Height Resize Handle -->
+                      <div (mousedown)="startWidgetResize($event, comp, 'height')"
+                           title="Drag bottom edge vertically with mouse to resize height"
+                           class="absolute left-4 right-4 -bottom-1.5 h-3 z-40 cursor-ns-resize flex items-center justify-center opacity-0 group-hover/card:opacity-100 transition-opacity"
+                           [class.opacity-100]="selectedWidgetId() === comp.id || resizingWidget()?.compId === comp.id">
+                        <div class="h-1 w-12 rounded-full bg-cyan-400/90 shadow-[0_0_8px_rgba(34,211,238,0.8)]"></div>
+                      </div>
+
+                      <!-- Bottom-Right Corner Both-Axes Resize Handle -->
+                      <div (mousedown)="startWidgetResize($event, comp, 'both')"
+                           title="Drag corner diagonally with mouse to resize width & height"
+                           class="absolute -right-1.5 -bottom-1.5 w-5 h-5 z-50 cursor-nwse-resize rounded-br-xl rounded-tl-md bg-indigo-600/90 hover:bg-cyan-500 border border-white/30 flex items-center justify-center text-[10px] text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity"
+                           [class.opacity-100]="selectedWidgetId() === comp.id || resizingWidget()?.compId === comp.id">
+                        ↘
+                      </div>
+
+                      <!-- Live Drag Dimension HUD -->
+                      @if (resizingWidget(); as rw) {
+                        @if (rw.compId === comp.id) {
+                          <div class="absolute bottom-3 right-5 z-50 px-2.5 py-1 rounded-lg bg-[#070b1a]/95 border border-cyan-400/60 text-cyan-300 font-mono text-[11px] font-bold shadow-2xl pointer-events-none">
+                            {{ rw.colSpan }}/12 cols · {{ rw.height }}px
+                          </div>
+                        }
+                      }
                     }
                   </div>
                 }
@@ -933,7 +975,8 @@
             (previewCustomDataset)="previewDataset($event)"
             (closeCustomDatasetPreview)="closePreview()"
             (deleteCustomDataset)="deleteDataset($event.ds, $event.event)"
-            (pinWidget)="pinCustomWidgetFromDataHub($event)" />
+            (pinWidget)="pinCustomWidgetFromDataHub($event)"
+            (saveAsView)="openSaveDataHubViewModal($event)" />
         }
 
         <!-- ========================================== -->
@@ -1317,6 +1360,9 @@
                         <button (click)="openSaveChartModal(c)" class="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white font-bold border border-indigo-500/40 flex items-center gap-1 transition-all">
                           <span>💾</span><span>Save to Dashboard...</span>
                         </button>
+                        <button (click)="openSaveCopilotViewModal(c)" class="px-2.5 py-1 rounded-lg bg-amber-600/30 hover:bg-amber-600 text-amber-300 hover:text-white font-bold border border-amber-500/40 flex items-center gap-1 transition-all">
+                          <span>👁️</span><span>Save as View / Draft</span>
+                        </button>
                         <button (click)="saveAsStandaloneKpi(c)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold border border-cyan-500/40 flex items-center gap-1 transition-all">
                           <span>⭐</span><span>Save as KPI</span>
                         </button>
@@ -1338,6 +1384,195 @@
                     }
                   </div>
                 }
+              </div>
+            }
+          </div>
+        }
+
+        <!-- ========================================== -->
+        <!-- MODE 6B: SAVED VIEWS & DRAFTS + QUERIES    -->
+        <!-- ========================================== -->
+        @if (activeStudioTab() === 'views') {
+          <div class="flex flex-col flex-1 max-w-6xl mx-auto w-full space-y-6 animate-in fade-in duration-200">
+
+            <!-- Header -->
+            <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/60 border border-white/10 rounded-2xl p-6 backdrop-blur-md">
+              <div>
+                <div class="flex items-center gap-2.5">
+                  <h2 class="text-2xl font-black text-white tracking-tight">Analytics Views &amp; Drafts</h2>
+                  <span class="text-[9px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase tracking-widest font-mono font-bold">
+                    {{ viewService.savedCount() }} Saved · {{ viewService.draftCount() }} Drafts
+                  </span>
+                </div>
+                <p class="text-xs text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
+                  Create reusable analytical views, save drafts while iterating, inspect the exact SQL/query behind every view, and run or pin views onto any dashboard.
+                </p>
+              </div>
+
+              <div class="flex items-center gap-2.5">
+                <button (click)="viewService.loadViews()"
+                        class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/10 transition-all">
+                  ↻ Refresh
+                </button>
+                <button (click)="openCreateViewModal()"
+                        class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5 transition-all">
+                  <span>+ Create New View</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Filter & Search Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-white/10 text-xs">
+                <button (click)="viewStatusFilter.set('ALL')"
+                        [class.bg-indigo-600]="viewStatusFilter() === 'ALL'"
+                        [class.text-white]="viewStatusFilter() === 'ALL'"
+                        class="px-3 py-1.5 rounded-lg font-bold text-slate-400 hover:text-white transition-colors">
+                  All Views ({{ viewService.views().length }})
+                </button>
+                <button (click)="viewStatusFilter.set('SAVED')"
+                        [class.bg-emerald-600]="viewStatusFilter() === 'SAVED'"
+                        [class.text-white]="viewStatusFilter() === 'SAVED'"
+                        class="px-3 py-1.5 rounded-lg font-bold text-slate-400 hover:text-white transition-colors">
+                  ✅ Saved for Future ({{ viewService.savedCount() }})
+                </button>
+                <button (click)="viewStatusFilter.set('DRAFT')"
+                        [class.bg-amber-600]="viewStatusFilter() === 'DRAFT'"
+                        [class.text-white]="viewStatusFilter() === 'DRAFT'"
+                        class="px-3 py-1.5 rounded-lg font-bold text-slate-400 hover:text-white transition-colors">
+                  📝 Drafts ({{ viewService.draftCount() }})
+                </button>
+              </div>
+
+              <input type="text"
+                     [value]="viewSearchFilter()"
+                     (input)="viewSearchFilter.set($any($event.target).value)"
+                     placeholder="Search views by name, SQL query, or connection..."
+                     class="w-full sm:w-80 rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none" />
+            </div>
+
+            <!-- Views List with Bound Queries -->
+            @if (filteredViews().length > 0) {
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                @for (v of filteredViews(); track v.id) {
+                  <div class="rounded-2xl border bg-slate-900/70 p-5 shadow-xl backdrop-blur-md flex flex-col justify-between gap-4 transition-all hover:border-indigo-500/40"
+                       [class.border-amber-500/30]="v.status === 'DRAFT'"
+                       [class.border-white/10]="v.status !== 'DRAFT'">
+                    <div class="space-y-3">
+                      <!-- Card Top Metadata -->
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border"
+                                  [class.bg-amber-500/20]="v.status === 'DRAFT'"
+                                  [class.text-amber-300]="v.status === 'DRAFT'"
+                                  [class.border-amber-500/40]="v.status === 'DRAFT'"
+                                  [class.bg-emerald-500/20]="v.status === 'SAVED'"
+                                  [class.text-emerald-300]="v.status === 'SAVED'"
+                                  [class.border-emerald-500/40]="v.status === 'SAVED'">
+                              {{ v.status === 'DRAFT' ? '📝 DRAFT' : '✅ SAVED' }}
+                            </span>
+                            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-mono font-bold uppercase">
+                              {{ v.sourceType || 'AI_COPILOT' }}
+                            </span>
+                            @if (v.chartType) {
+                              <span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[9px] font-mono font-bold uppercase">
+                                {{ v.chartType }}
+                              </span>
+                            }
+                          </div>
+                          <h3 class="text-base font-bold text-white mt-2 truncate">{{ v.name }}</h3>
+                          @if (v.description) {
+                            <p class="text-xs text-slate-400 mt-0.5">{{ v.description }}</p>
+                          }
+                        </div>
+                        <span class="text-[10px] text-slate-500 font-mono shrink-0">
+                          {{ v.updatedAt | date:'short' }}
+                        </span>
+                      </div>
+
+                      <!-- Data Source Metadata if bound to DataHub -->
+                      @if (v.connectionName || v.engineType || v.databaseName) {
+                        <div class="flex flex-wrap items-center gap-2 text-[10px] text-slate-300 bg-slate-950/60 px-3 py-1.5 rounded-lg border border-white/5 font-mono">
+                          @if (v.engineType) {
+                            <span class="text-emerald-400 font-bold">{{ v.engineType }}</span>
+                          }
+                          @if (v.connectionName) {
+                            <span>· {{ v.connectionName }}</span>
+                          }
+                          @if (v.databaseName) {
+                            <span class="text-cyan-300">/ {{ v.databaseName }}</span>
+                          }
+                        </div>
+                      }
+
+                      <!-- Query Against View Panel -->
+                      <div class="rounded-xl border border-indigo-500/20 bg-slate-950/85 overflow-hidden">
+                        <div class="px-3 py-1.5 bg-indigo-950/40 border-b border-white/5 flex items-center justify-between text-[10px]">
+                          <span class="font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                            <span>⚡ Query Against View</span>
+                            <span class="px-1.5 py-0.2 rounded bg-slate-800 text-cyan-300 font-mono">{{ v.queryType || 'SQL' }}</span>
+                          </span>
+                          <div class="flex items-center gap-2">
+                            <button (click)="copyViewQuery(v.queryText)" class="text-slate-400 hover:text-white font-semibold">
+                              📋 Copy Query
+                            </button>
+                            @if (v.id) {
+                              <button (click)="toggleViewQueryExpanded(v.id)" class="text-indigo-400 hover:text-indigo-300 font-semibold">
+                                {{ expandedViewQueries()[v.id] === false ? 'Show' : 'Hide' }}
+                              </button>
+                            }
+                          </div>
+                        </div>
+                        @if (!v.id || expandedViewQueries()[v.id] !== false) {
+                          <pre class="p-3 font-mono text-[11px] text-cyan-200 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed max-h-36">{{ v.queryText }}</pre>
+                        }
+                      </div>
+                    </div>
+
+                    <!-- Card Actions -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10 text-xs">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <button (click)="runAnalyticsView(v)"
+                                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow flex items-center gap-1 transition-all">
+                          <span>▶ Run View</span>
+                        </button>
+                        <button (click)="addViewToDashboard(v)"
+                                class="px-3 py-1.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold border border-cyan-500/30 transition-all">
+                          <span>📌 Add to Dashboard</span>
+                        </button>
+                        @if (v.status === 'DRAFT') {
+                          <button (click)="publishDraftView(v)"
+                                  class="px-3 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600 text-emerald-300 hover:text-white font-bold border border-emerald-500/30 transition-all">
+                            <span>✅ Save for Future</span>
+                          </button>
+                        }
+                      </div>
+
+                      <div class="flex items-center gap-1.5">
+                        <button (click)="openEditViewModal(v)"
+                                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-white/10">
+                          ✎ Edit
+                        </button>
+                        <button (click)="deleteSavedView(v)"
+                                class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white font-semibold border border-rose-500/30">
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+            } @else {
+              <div class="p-12 text-center rounded-2xl border border-dashed border-white/10 bg-slate-900/30 space-y-3">
+                <div class="text-3xl">👁️</div>
+                <h3 class="text-base font-bold text-white">No Views Found</h3>
+                <p class="text-xs text-slate-400 max-w-md mx-auto">
+                  Create a new view directly or click "Save as View / Draft" from AI Copilot or Data Hub to save queries and visualizations for future use.
+                </p>
+                <button (click)="openCreateViewModal()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg">
+                  + Create First View
+                </button>
               </div>
             }
           </div>
@@ -2246,6 +2481,93 @@
         (apply)="applyWidgetCustomization($event)"
         (pinToCanvas)="pinCustomizedWidgetToCanvas($event)"
         (close)="closeWidgetCustomizer()" />
+    }
+
+    <!-- 8. CREATE / EDIT ANALYTICS VIEW OR DRAFT MODAL -->
+    @if (showViewModal()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+        <div class="w-full max-w-xl rounded-2xl border border-white/10 bg-[#0f172e] p-6 shadow-2xl space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <span>👁️</span>
+                <span>{{ editingViewId() ? 'Edit Analytics View' : 'Save View for Future or Draft' }}</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-0.5">Persist this query and visualization configuration as a reusable view or draft.</p>
+            </div>
+            <button (click)="closeViewModal()" class="text-slate-400 hover:text-white text-sm p-1">✕</button>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">View Name</label>
+              <input type="text"
+                     [value]="viewFormName()"
+                     (input)="viewFormName.set($any($event.target).value)"
+                     placeholder="e.g. Q3 Regional Revenue Breakdown"
+                     class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Description (Optional)</label>
+              <input type="text"
+                     [value]="viewFormDesc()"
+                     (input)="viewFormDesc.set($any($event.target).value)"
+                     placeholder="e.g. Executive review draft for provincial revenue trends"
+                     class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Query Type</label>
+                <select [value]="viewFormQueryType()"
+                        (change)="viewFormQueryType.set($any($event.target).value)"
+                        class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                  <option value="SQL">SQL</option>
+                  <option value="NATURAL_LANGUAGE">Natural Language</option>
+                  <option value="MONGODB">MongoDB</option>
+                  <option value="ELASTICSEARCH">Elasticsearch</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Visualization</label>
+                <select [value]="viewFormChartType()"
+                        (change)="viewFormChartType.set($any($event.target).value)"
+                        class="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                  <option value="table">📋 Data Table</option>
+                  <option value="kpi">🔢 KPI Card</option>
+                  @for (opt of chartTypeOptions; track opt.id) {
+                    <option [value]="opt.id">{{ opt.icon }} {{ opt.label }}</option>
+                  }
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Query Against View</label>
+              <textarea [value]="viewFormQueryText()"
+                        (input)="viewFormQueryText.set($any($event.target).value)"
+                        rows="4"
+                        placeholder="SELECT region, SUM(amount) AS amount FROM revenue GROUP BY region;"
+                        class="w-full rounded-xl border border-white/10 bg-slate-950/85 p-3 font-mono text-xs text-cyan-200 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <button (click)="closeViewModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white">
+              Cancel
+            </button>
+            <button (click)="saveViewModal('DRAFT')" [disabled]="isSavingView()"
+                    class="px-4 py-2 rounded-xl bg-amber-600/25 hover:bg-amber-600 text-amber-200 hover:text-white border border-amber-500/40 text-xs font-bold transition-all">
+              📝 Save as Draft
+            </button>
+            <button (click)="saveViewModal('SAVED')" [disabled]="isSavingView()"
+                    class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg transition-all">
+              ✅ Save View for Future
+            </button>
+          </div>
+        </div>
+      </div>
     }
 
     <!-- 5. TOAST NOTIFICATION -->
